@@ -1,5 +1,20 @@
 # God's Eye View — Testing Guide (voice map-annotation whiteboard + live tracking)
 
+## Ham Radio edition release checks
+
+Run `npm test`, `npm run test:ham`, `npm run build` and `npm run check:publication`.
+The Ham command includes server-side orbital, geography and radio-data tests.
+Verify two browser-local callsign setups (station, mode, layers and display),
+autosave/reload, shared-link autosave protection and deletion confirmation.
+Then check pass planning, stale-banner dismissal, Zulu preview/footprint agreement,
+grey line, Webb and optional local voice. Do not upload private profiles, station
+addresses, keys, certificates or credential-bearing bundles as test artifacts.
+
+The remainder is the upstream manual field-test reference. For Ham behavior,
+start with [the website](https://kc5cw.github.io/gods-eye-view/) and the linked
+feature documents. Voice schema pins now intentionally include the edition's
+ten added tools and two layer-menu extensions (38 tools total).
+
 > [!NOTE]
 > This is a **manual field-test scenario script** for the June-2026 whiteboard +
 > tracking work. The AUTOMATED gates live elsewhere: `npm test` (unit),

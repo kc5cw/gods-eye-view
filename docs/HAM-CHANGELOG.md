@@ -1,0 +1,33 @@
+# Ham Radio edition changelog
+
+## 0.2.0 — 2026-08-28
+
+First public Ham Radio edition, based on God's Eye View and integrating upstream
+through `314a0e1`. Original authorship and MIT licence retained.
+
+- Dedicated Ham Radio layer with next-ten-pass planning, true-north pointing,
+  sky plots, uplink/downlink/modes, Doppler references and CSV export.
+- CelesTrak orbital refresh/cache health, element-epoch age checks, >24-hour
+  banner and per-tab-session dismissal.
+- Selected-satellite Zulu clock: lock, scroll/step, pause/play, UTC date entry,
+  live reset and synchronized Earth-projected footprints/grey line.
+- Default-on grey line with readable night-side terrain and twilight definitions.
+- Multi-callsign local profiles, autosave, explicit shared-view adoption and
+  version branding derived from package metadata.
+- Geographic outlines, Iridium selection, SpaceX launch-provider filtering,
+  JPL-based Webb tracking and official public Webb image/science view.
+- Optional local STT/LLM/TTS path, model allowlist, turn-handling fixes and
+  deterministic spoken Ham results.
+- Ham-first beginner website, installation/privacy/upstream documentation,
+  publication guard and additional regression tests.
+
+App predictions are not telemetry or guaranteed contact availability. Optional
+data providers have independent coverage, quotas, licensing and availability.
+
+Release validation: 2,678 general unit tests plus 14 calibrated allocation tests
+passed on Node 24; all 325 tests in `test:ham` passed, including server-side cases.
+The production build and publication checks passed. Live-browser QA verified
+separate callsign station/mode/HUD restoration, deletion confirmation and Guest
+restoration, plus the documentation layout and chapter navigation. Live data and
+voice checks from the feature documents remain point-in-time checks, not provider
+availability guarantees.

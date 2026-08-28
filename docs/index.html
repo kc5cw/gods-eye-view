@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>God's Eye View · Ham Radio — Getting Started</title>
+  <meta name="description" content="A ham-first beginner guide to God's Eye View: callsign profiles, amateur satellite passes, footprints, Zulu time, grey line, maps and local voice.">
+  <link rel="icon" href="ham-logo.svg" type="image/svg+xml"><link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<a class="skip" href="#ham-start">Skip to the Ham Radio quick start</a>
+<header class="masthead">
+  <a class="brand" href="#top"><img src="ham-logo.svg" alt="" width="54" height="40"><span>GOD'S EYE <em>VIEW</em><small>HAM RADIO v<!-- HAM_VERSION -->0.2.0<!-- /HAM_VERSION --></small></span></a>
+  <nav aria-label="Project links"><a href="https://github.com/kc5cw/gods-eye-view">Source on GitHub ↗</a><a class="button small" href="https://github.com/kc5cw/gods-eye-view/archive/refs/heads/ham-radio.zip">Download edition</a></nav>
+</header>
+<div class="layout" id="top">
+<aside class="sidebar"><p class="eyebrow">FIELD GUIDE</p><nav aria-label="Guide chapters">
+  <a href="#ham-start"><b>01</b> Your first satellite pass</a><a href="#profiles"><b>02</b> Callsign profiles</a><a href="#read-pass"><b>03</b> Read the pass & radio data</a><a href="#footprints"><b>04</b> Footprints & Zulu time</a><a href="#grey-line"><b>05</b> Grey line</a><a href="#navigation"><b>06</b> Navigate the globe</a><a href="#layers"><b>07</b> Explore other layers</a><a href="#space"><b>08</b> Space, Webb & boundaries</a><a href="#voice"><b>09</b> Optional voice</a><a href="#install"><b>10</b> Install your own copy</a><a href="#help"><b>11</b> Troubleshooting</a><a href="#develop"><b>12</b> Updates & contributing</a>
+</nav><p class="side-note">This is the documentation site.<br>The live app runs on your own computer or server.</p></aside>
+<main>
+<section class="hero" aria-labelledby="intro-title">
+  <p class="eyebrow">AMATEUR RADIO · PUBLIC DATA · YOUR OWN WORKSPACE</p>
+  <h1 id="intro-title">From your callsign<br>to your next pass.</h1>
+  <p class="lede">Start with the ham-radio tools. Find a satellite, understand when it is in range, and explore its path around Earth—then branch out into the rest of the globe.</p>
+  <div class="hero-actions"><a class="button" href="#ham-start">Start with Ham Radio ↓</a><a href="#install">Need to install the app first?</a></div>
+  <div class="facts"><span>No voice required</span><span>Local callsign profiles</span><span>Live-time orbital predictions</span></div>
+  <p class="note">An independent Ham Radio edition by <a href="https://github.com/kc5cw">kc5cw</a>, built on <a href="https://github.com/bilawalsidhu/gods-eye-view">Bilawal Sidhu's God's Eye View</a>. MIT-licensed source; data and imagery retain their providers' terms.</p>
+</section>
+
+<section id="ham-start" aria-labelledby="ham-title"><div class="chapter"><span>01 / START HERE</span><span>About five minutes</span></div>
+  <h2 id="ham-title">Get your first ham satellite pass</h2>
+  <p>You need a running app URL from your host, or a <a href="#install">local installation</a>. A microphone, LLM and callsign profile are optional for the first look.</p>
+  <ol class="steps">
+    <li><h3>Open the app and choose Explore manually</h3><p>On the first-launch card, choose <strong>EXPLORE MANUALLY</strong>. Locate <strong>DATA LAYERS</strong> on the left. Expand it with <strong>+</strong> if it is collapsed.</p></li>
+    <li><h3>Turn Ham Radio ON</h3><p>Click the state button beside <strong>Ham Radio</strong>. Its three shortcuts are <strong>Pass planner</strong>, <strong>Footprints</strong> and <strong>Grey line</strong>. This is separate from the broadcast <em>Radio</em> layer.</p></li>
+    <li><h3>Set your station</h3><p>Open <strong>Pass planner</strong>. Choose <strong>Address or place</strong> and enter a city, such as <code>Denver, Colorado, USA</code>, for practice. For your station, use a precise address or <strong>Exact coordinates</strong>. If several places match, select one and press Predict again.</p><p class="note">Optional height is metres above the WGS84 ellipsoid, not antenna height above ground. Leave it blank for a terrain estimate. A city-only search predicts for the chosen city point—not your home.</p></li>
+    <li><h3>Choose a useful starting filter</h3><p>Start with <strong>FM voice</strong>, <strong>10° minimum elevation</strong>, and a <strong>7-day</strong> window. Leave the satellite filter at <code>all</code> or try <code>SO-50</code>. For SSB/CW transponders, choose <strong>Linear SSB / CW</strong> instead.</p></li>
+    <li><h3>Predict, open a pass, and listen first</h3><p>Click <strong>Predict next 10 passes</strong>. Expand a result for times, sky path, antenna pointing and radio details. Check its operating notes and the current <a href="https://www.amsat.org/status/">AMSAT reports</a> before relying on it.</p></li>
+  </ol>
+  <aside class="callout caution"><strong>A prediction is not a promise of a contact.</strong><p>A satellite can be geometrically in range while its transponder is off, in another mode, in eclipse, or unusable with your equipment. Verify operator instructions and your licence privileges before transmitting. No result is a recommendation to transmit blindly.</p></aside>
+  <p class="next">Next: <a href="#profiles">save your setup under a callsign →</a></p>
+</section>
+
+<section id="profiles"><div class="chapter"><span>02 / YOUR WORKSPACE</span></div><h2>One setup for each callsign</h2>
+  <p>Click <strong>Callsign profiles</strong> directly below the Eye/title. Enter your callsign and choose <strong>Add callsign from this setup</strong>. The profile starts as a copy of the current workspace; change the station if it represents a portable setup or another operator.</p>
+  <div class="two-up"><article class="card"><h3>Save</h3><p>Settings autosave roughly every two seconds. <strong>Save setup now</strong> gives an explicit save. Add another callsign the same way.</p></article><article class="card"><h3>Switch</h3><p>Select a <strong>Saved callsign</strong> and click <strong>Load profile</strong>. The app reloads with that profile's settings and voice off. Recalculate passes using fresh data.</p></article></div>
+  <p>Profiles retain station fields, pass and footprint filters, layers, grey-line brightness, map view, visual style and display preferences. Up to 20 profiles fit in the app's profile list.</p>
+  <details><summary>What is private—and what is not saved?</summary><p>Profiles live only in this browser at this exact app address. They are not accounts, licence checks, public callsign listings or cloud backups. Callsigns and station fields are not placed in share links, but a share link still contains the map's camera location.</p><p>Old pass results, drawings, footprints, tracked objects, preview time, API keys and audio are not saved. A resolved outlined-area station becomes its representative coordinate. Recreate the outline if needed. Clearing browser site data deletes profiles; another browser/device has its own store.</p><p>Submitting an address search contacts the geocoder; an automatic height lookup may send coordinates to the terrain provider. Do not confuse browser-local storage with encrypted storage.</p></details>
+  <details><summary>Why does a shared link pause autosave?</summary><p>A shared view should not replace your saved setup without asking. Click <strong>Save setup now</strong> to adopt it, or <strong>Load profile</strong> to return to your saved workspace. Opening the plain app URL restores the last active profile.</p></details>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/callsign-profiles.md">Profile behavior and storage details ↗</a></p>
+</section>
+
+<section id="read-pass"><div class="chapter"><span>03 / BEFORE YOU KEY UP</span></div><h2>Read the pass and radio data</h2>
+  <div class="table-wrap"><table><caption>Common pass-planner terms</caption><thead><tr><th>Field</th><th>What it means</th></tr></thead><tbody>
+    <tr><td>AOS / LOS</td><td>Acquisition/loss at the geometric horizon. Your usable interval above the selected minimum elevation is usually shorter.</td></tr>
+    <tr><td>Peak / elevation</td><td>Highest angle above the horizon: 0° is the horizon, 90° is overhead. The sky plot has north at the top and overhead in the centre.</td></tr>
+    <tr><td>Azimuth</td><td>Direction measured from <strong>true north</strong>: 0° north, 90° east, 180° south, 270° west. A magnetic compass needs the local declination correction.</td></tr>
+    <tr><td>Uplink / TX</td><td>The frequency your transmitter sends toward the satellite.</td></tr>
+    <tr><td>Downlink / RX</td><td>The frequency your receiver listens to from the satellite.</td></tr>
+    <tr><td>Mode / tone / inversion</td><td>FM, SSB/CW, digital protocol, any supplied access tone, and whether a linear transponder reverses the frequency offset. Missing details must be checked with the operator.</td></tr>
+    <tr><td>Doppler</td><td>Frequency-shift reference at AOS, peak and LOS. Linear-transponder tables use the passband centre as a reference—not a designated calling channel.</td></tr>
+    <tr><td>Local / UTC</td><td>Pass cards show your browser's local timezone and UTC. <strong>Zulu / Z = UTC</strong>, independent of daylight saving time.</td></tr>
+  </tbody></table></div>
+  <p>Each card includes time-stepped antenna pointing and a <strong>Download pointing + Doppler CSV</strong> button. The app provides planning information; it does not control a radio or rotator.</p>
+  <details><summary>Why are there fewer than ten passes?</summary><p>Only qualifying passes within the chosen window are shown. Relax the elevation/mode/reception filters or widen the search window. “Reported heard” requires a matching recent report; absence of a report does not prove a satellite is dead. No extra passes are fabricated to fill the list.</p></details>
+  <details><summary>Can I predict over an outlined area?</summary><p>Draw a boundary in SPACE first, then choose <strong>Existing outlined area → Refresh outlined areas</strong>. The planner uses one labelled interior representative station point. It does not promise simultaneous radio coverage across the entire park, state or polygon. Use your exact coordinates for operating.</p></details>
+  <aside class="callout"><strong>Keep the orbital data honest.</strong><p>The top orbital-age banner appears only when active elements are more than 24 hours old. <strong>Dismiss for this session</strong> hides it for that browser-tab session, including reloads. Detailed age/connection warnings remain available. Age is measured from the element epoch, not the download time.</p><p>Refresh checks run automatically while relevant views are active. Offline fallback is labelled; error cannot be reliably reduced to a fixed “X kilometres per day.” Old elements, drag and maneuvers can move a pass away from the prediction.</p></aside>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/ham-pass-planner.md">Calculation, source and accuracy details ↗</a></p>
+</section>
+
+<section id="footprints"><div class="chapter"><span>04 / SEE THE PASS</span></div><h2>Footprints and the Zulu clock</h2>
+  <p>Open <strong>Ham Radio → Footprints</strong>, choose a satellite name or NORAD ID, and click <strong>Show ground track</strong>. Start with <code>ISS</code> or <code>SO-50</code>. The amateur overview shows up to 12 objects; use a specific name for another.</p>
+  <p>The footprint is an approximate Earth-surface radio line-of-sight region at your minimum elevation. Dashed track is past; solid track is future. It excludes terrain, antenna patterns, link budget and whether the radio is actually operating.</p>
+  <div class="clock-demo" aria-label="Illustrative Zulu timeline controls"><span>SELECTED SATELLITE</span><strong>🔒 YYYY-MM-DD HH:MM:SS Z</strong><div class="track-demo"></div><p>Unlock · scroll or step · pause / play · enter UTC · live reset</p></div>
+  <ol>
+    <li>Select a satellite. A fixed Zulu counter appears at the top, <strong>locked</strong> by default.</li>
+    <li>Click the clock or lock overlay. Use the scroll wheel, drag the timeline, arrow keys, or <strong>− / +</strong>. Choose an interval from one second to one day.</li>
+    <li>Scrubbing pauses the prediction. <strong>Play 1×</strong> advances from that time at normal speed; <strong>Pause</strong> freezes it.</li>
+    <li>Enter <code>YYYY-MM-DD HH:MM:SS</code> in <strong>Go to UTC / Zulu</strong>, then <strong>Go</strong>. This is UTC, not local time.</li>
+    <li><strong>Live / now</strong> returns to current UTC and relocks. Selecting a different satellite also resets live/locked.</li>
+  </ol>
+  <p class="note">The selected general satellite, Ham footprints and grey line follow preview time; unrelated live feeds, source-age checks and pass searches stay on real time. Predictions are limited to ±14 days from the loaded element epoch. This is propagation—not recorded historical telemetry. Webb has its own deep-space tracker.</p>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/satellite-zulu-time.md">Timeline limits and synchronization ↗</a></p>
+</section>
+
+<section id="grey-line"><div class="chapter"><span>05 / DAY MEETS NIGHT</span></div><h2>A readable, moving grey line</h2>
+  <p>Grey line is on by default when Ham Radio is enabled. Open <strong>Grey line</strong> to toggle it, change night-side visibility, or jump to the dawn/dusk side of Earth. Balanced visibility keeps the night side at 68% imagery brightness; brighter and higher-contrast choices are available.</p>
+  <div class="twilight"><span>DAY</span><span>CIVIL</span><span>NAUTICAL</span><span>ASTRONOMICAL</span><span>NIGHT</span></div>
+  <p>The twilight bands correspond to solar altitude thresholds at 0°, −6°, −12° and −18°. Brightness is deliberately lifted so you can still see terrain. The solar boundary follows real UTC, or the selected satellite's preview time.</p>
+  <p class="note">Grey-line propagation is mainly an HF planning aid—not a satellite pass predictor or a signal-strength guarantee. Terrain, weather and atmospheric conditions affect actual sunrise/sunset and propagation.</p>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/ham-grey-line.md">Rendering details</a> · <a href="https://www.weather.gov/lmk/twilight-types">NOAA twilight definitions ↗</a></p>
+</section>
+
+<section id="navigation"><div class="chapter"><span>06 / FIND YOUR WAY</span></div><h2>The globe, at a glance</h2>
+  <div class="map-guide" role="img" aria-label="App layout guide: branding and profiles upper left, satellite clock top centre, data layers left, display controls right, location and microphone in the bottom dock."><div class="guide-top">Eye / version / profiles <span>Zulu clock when selected</span></div><div class="guide-middle"><span>DATA<br>LAYERS</span><strong>THE GLOBE<br><small>drag · zoom · select</small></strong><span>DISPLAY<br>CONTROLS</span></div><div class="guide-bottom">LOCATION · MIC · VISUAL PRESETS</div></div>
+  <ul><li><strong>Move:</strong> drag the globe; scroll to zoom. Use your browser's Cesium navigation gestures for tilt/rotate.</li><li><strong>Go somewhere:</strong> open <strong>LOCATION</strong> in the bottom dock and search for a place. Use the full-globe button at the top to recover when lost.</li><li><strong>Select:</strong> click a visible object for tracking/details. Follow-camera views are different from merely turning a layer on.</li><li><strong>Declutter:</strong> turn off unused layers on the left; adjust label density and HUD layout in <strong>DISPLAY</strong>. Collapse panels when they cover the map.</li><li><strong>Change the look:</strong> use <strong>VISUAL PRESETS</strong>. Sensor-style effects are visual treatments, not real thermal/night-vision measurements.</li><li><strong>Share:</strong> the chain-link button copies a view URL. Recipients still need access to a running instance; it is not a public hosting service.</li></ul>
+  <p class="note">Keyboard shortcuts outside text fields: <kbd>1</kbd>–<kbd>7</kbd> visual styles, <kbd>H</kbd> HUD, <kbd>D</kbd> detection, <kbd>C</kbd> cockpit, <kbd>Esc</kbd> exit/close. Hold <kbd>Space</kbd> for push-to-talk only after voice is enabled.</p>
+</section>
+
+<section id="layers"><div class="chapter"><span>07 / BEYOND HAM RADIO</span></div><h2>Choose one layer at a time</h2>
+  <p>Turn on a layer with its state button. Read its source and freshness label—<em>ON</em> does not mean every object is live, complete or operational. Dense global catalogs can tax the browser GPU.</p>
+  <div class="layer-grid">
+    <article class="card"><h3>Satellites</h3><p>CelesTrak Earth-orbit predictions. Select an object for tracking and Zulu preview. Catalog filters are not operating-status filters.</p></article>
+    <article class="card"><h3>Space Missions</h3><p>Launch context and mission views from Launch Library. Reconstructed ascent or estimated trajectories are labelled—not live onboard telemetry.</p></article>
+    <article class="card"><h3>Live / Military Flights</h3><p>Public transponder feeds. Zoom to an area, select an aircraft, and optionally enter Cockpit. Coverage can be delayed, partial or absent.</p></article>
+    <article class="card"><h3>Earthquakes / Active Fires</h3><p>USGS recent earthquakes; NASA FIRMS fire detections need an optional key. These are source reports, not emergency alerts or ground confirmation.</p></article>
+    <article class="card"><h3>Live AIS Vessels</h3><p>Public maritime positions via a configured AISStream key. Not every vessel transmits, and reception gaps are normal.</p></article>
+    <article class="card"><h3>Street Traffic / CCTV</h3><p>Road activity and public-camera context. Keyless traffic is a simulation; camera coverage and estimated poses vary by source.</p></article>
+    <article class="card"><h3>Radio / Bikeshare</h3><p>Internet broadcast stations and participating shared-bike feeds. The Radio layer is not an SDR and does not receive amateur RF from your antenna.</p></article>
+    <article class="card"><h3>Mapped places / Infrastructure</h3><p>Mapped Installations, Datacenters, Dams and Submarine Cables are map datasets—not live occupancy, capacity or operational-state feeds.</p></article>
+  </div>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/DATA_SOURCES.md">Provider coverage, keys and attribution ↗</a></p>
+</section>
+
+<section id="space"><div class="chapter"><span>08 / EXPLORE FURTHER</span></div><h2>SPACE: Webb, launch filters and boundaries</h2>
+  <p>Open the <strong>SPACE</strong> button. Its controls also work without voice.</p>
+  <ul><li><strong>SpaceX launches:</strong> filters payloads by launch provider using public launch records and orbital elements. This is not just a Starlink filter and does not imply SpaceX owns the payload.</li><li><strong>Track Webb:</strong> follows the James Webb Space Telescope using JPL Horizons ephemerides. Webb is not a low-Earth satellite and has no amateur Earth-orbit radio footprint.</li><li><strong>Latest Webb image:</strong> shows the latest public observation-image release found in the official ESA/Webb archive, with science caption, publication date, credits and source link. Not a live camera or raw-data feed.</li><li><strong>Geographic outlines:</strong> enter a place and choose a kind—continent, country, state, territory, city, park or area. Try <code>Colorado</code> with <strong>state</strong>. Supply more context for ambiguous names. No guessed boundary is substituted when the source lacks a polygon.</li></ul>
+  <p class="note">Boundaries are cartographic data, not legal surveys or adjudications of disputed borders. Named outlines last for the page session; profile reloads do not retain the drawings.</p>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/space-explorer.md">Space sources</a> · <a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/geography-and-ground-tracks.md">Boundary data ↗</a></p>
+</section>
+
+<section id="voice"><div class="chapter"><span>09 / OPTIONAL</span></div><h2>Talk to the map</h2>
+  <p>You can use the Ham tools entirely with buttons. For voice, the host must configure either the local speech/LLM pipeline or the original cloud Realtime path. A remote microphone needs trusted HTTPS and browser/OS permission.</p>
+  <ol><li>Click <strong>Test speaker</strong> and check laptop sound output.</li><li>Enable the mic, hold <kbd>Space</kbd>, speak, then release. Watch the transcription—not just the input meter.</li><li>Wait for the action/reply before speaking again. Local voice intentionally uses half-duplex turns.</li></ol>
+  <div class="example"><span>Try saying</span><p>“Show me all of the Iridium satellites.”</p><p>“Show the ground track for SO-50.”</p><p>“Find the next ten ham satellite passes over Denver, Colorado.”</p><p>“Outline the state of Colorado.”</p></div>
+  <p>The LLM interprets the request; orbital math and catalog tools supply the facts. If a tool fails, use the visible controls and source diagnostics. LLM output is not an independent measurement.</p>
+  <p class="technical"><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/local-voice-fixes.md">Local voice setup and troubleshooting ↗</a></p>
+</section>
+
+<section id="install"><div class="chapter"><span>10 / FOR THE HOST</span></div><h2>Run your own edition</h2>
+  <p>GitHub Pages serves this guide. The app itself needs a Node server for catalog and API proxies; uploading only the frontend to Pages will not run it.</p>
+  <p>Install Git and Node 24.14+ (24.x) or Node 26.x, then:</p>
+  <pre><code>git clone --branch ham-radio https://github.com/kc5cw/gods-eye-view.git
+cd gods-eye-view
+npm ci</code></pre>
+  <p>Copy <code>.env.example</code> to <code>.env</code> and edit it locally. The current startup requires your own Google Maps key with Map Tiles API enabled. Restrict browser referrers/APIs and set quotas/billing alerts. Never commit keys.</p>
+  <pre><code>node scripts/download-boundaries.mjs
+npm run dev -- --host localhost --port 4173</code></pre>
+  <p>Open <code>http://localhost:4173</code>. No LLM is required for the Ham panel. Local voice has separate model/server requirements. Your browser's GPU renders the globe.</p>
+  <aside class="callout caution"><strong>Public source does not mean a public homelab server.</strong><p>Do not open the development server or model endpoints directly to the internet. Private-LAN access requires appropriate firewall rules and trusted HTTPS; public multi-user hosting needs authentication and abuse controls. A client-visible map key must be restricted.</p></aside>
+  <p><a class="button" href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/INSTALL-HAM.md">Full installation and LAN/HTTPS guide ↗</a></p>
+</section>
+
+<section id="help"><div class="chapter"><span>11 / GET UNSTUCK</span></div><h2>Common fixes</h2>
+  <details><summary>“GOOGLE_MAPS_API_KEY not found” or the globe will not load</summary><p>The host must set its own key in <code>.env</code> or the server environment, enable Map Tiles API, check restrictions/quotas, and restart the server. A GitHub Pages URL is the guide, not the app. Do not paste keys into an issue or browser chat.</p></details>
+  <details><summary>I cannot find the Ham controls</summary><p>Expand DATA LAYERS on the left and turn Ham Radio ON. Use its Pass planner, Footprints and Grey line shortcuts. The broadcast Radio layer is a different feature.</p></details>
+  <details><summary>No passes, or the data is old/offline</summary><p>Verify the station, search window and filters. Open orbital freshness details and source links. Some feeds reject repeated requests; respect retry/backoff instead of repeatedly clearing caches. Stale age is based on element epoch. Dismissal hides the top banner only, not the underlying issue.</p></details>
+  <details><summary>Clock changes but other feeds do not move</summary><p>That is intentional: the selected satellite/Ham footprints and grey line follow the preview. Other general satellites and live feeds stay on real time. Click Live / now to return to current UTC.</p></details>
+  <details><summary>The mic meter moves, but there is no reply</summary><p>Check trusted HTTPS, microphone permission and the transcription caption. Test speaker output and tab mute. Release push-to-talk and wait. The host should verify STT, LLM tool support, TTS and the Realtime-compatible speech service separately; Ollama alone is not the whole voice stack.</p></details>
+  <details><summary>My profile did not save or is missing</summary><p>Look for the profile status message. Shared links pause autosave; choose Save setup now to adopt them. Use the same browser and exact app origin. Private mode, cleared site data or storage restrictions can remove/block profiles. If another tab edited the same profile, reload before saving.</p></details>
+  <details><summary>The browser is slow or rendering stopped</summary><p>Return to the Normal style, turn off dense/unneeded layers, reduce labels and reload. Check hardware acceleration and browser/GPU compatibility. Keep your diagnostic console error, app version and reproduction steps—without keys or private location data.</p></details>
+  <p><a href="https://github.com/kc5cw/gods-eye-view/issues">Report a reproducible issue ↗</a> · Include the Ham version, browser, steps and expected/actual result. Redact credentials, callsigns and private station details as appropriate.</p>
+</section>
+
+<section id="develop"><div class="chapter"><span>12 / KEEP IT YOURS</span></div><h2>Follow upstream without losing Ham Radio</h2>
+  <p><strong>ham-radio</strong> is this fork's edition/default branch. <strong>main</strong> tracks the original project. Fetching upstream is safe and read-only; integrate selected changes on a review branch, test, then merge into the edition. Do not blindly reset your edition to upstream.</p>
+  <pre><code>git remote add upstream https://github.com/bilawalsidhu/gods-eye-view.git
+git fetch upstream
+git log --oneline ham-radio..upstream/main</code></pre>
+  <p>If the remote already exists, inspect it instead of adding it again. See the complete <a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/UPSTREAM.md">merge/cherry-pick and release workflow</a>.</p>
+  <p><a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/docs/HAM-CHANGELOG.md">Ham changelog</a> · <a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/CONTRIBUTING.md">Contributing</a> · <a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/SECURITY.md">Security</a> · <a href="https://github.com/kc5cw/gods-eye-view/blob/ham-radio/LICENSE">MIT licence</a></p>
+</section>
+<footer><img src="ham-logo.svg" alt="" width="48" height="36"><p>God's Eye View · Ham Radio edition<br><span>Built on public sources. Keep the uncertainty visible. Listen first.</span></p><a href="#top">Back to top ↑</a></footer>
+</main></div>
+</body></html>

@@ -1,4 +1,9 @@
-# Contributing to God's Eye View
+# Contributing to God's Eye View — Ham Radio edition
+
+This fork's default/development branch is **ham-radio**. Keep **main** reserved
+for upstream history. Start with the [Ham guide](https://kc5cw.github.io/gods-eye-view/)
+and [upstream integration workflow](docs/UPSTREAM.md). Do not send this fork's
+edition-specific PRs to the original project unless its maintainers want them.
 
 Thanks for being here. God's Eye View is an open foundation for live spatial intelligence in the browser, and it gets better when more people run it, break it, and extend it.
 
@@ -7,7 +12,7 @@ Thanks for being here. God's Eye View is an open foundation for live spatial int
 Use Node.js 24.14.x or 26.x (also enforced by `package.json`).
 
 ```bash
-git clone https://github.com/bilawalsidhu/gods-eye-view.git
+git clone --branch ham-radio https://github.com/kc5cw/gods-eye-view.git
 cd gods-eye-view
 nvm install 24.14.0
 nvm use 24.14.0
@@ -15,7 +20,7 @@ npm install
 ./scripts/dev-fresh.sh        # or: GOOGLE_MAPS_API_KEY="…" npm run dev
 ```
 
-You need a **Google Maps API key** with the Map Tiles API enabled (see the [README](README.md#-api-keys)). Most data layers work with no other accounts. On macOS the launcher pulls keys from the Keychain; on any platform you can pass them as env vars or use a `.env` (copy `.env.example`).
+You need a **Google Maps API key** with the Map Tiles API enabled (see [installation](docs/INSTALL-HAM.md)). Most data layers work with no other accounts. On macOS the launcher can pull keys from the Keychain; on any platform use server environment variables or `.env` (copy `.env.example`).
 
 Open `http://localhost:4173`. Before sending a PR run `npm run build`, `npm test`, and `npm run test:track` (dev server must be up) — **all three must stay green.**
 
@@ -45,9 +50,9 @@ The highest-leverage places to jump in:
 
 ## Pull requests
 
-1. Branch off `main`.
+1. Branch off `ham-radio` and target `ham-radio` in the PR.
 2. Keep `npm run build`, `npm test`, and `npm run test:track` green and avoid new console errors.
-3. If you change runtime behavior, update `docs/CURRENT-STATE.md` and `CHANGELOG.md` in the same PR.
+3. If you change runtime behavior, update the relevant Ham documentation and `docs/HAM-CHANGELOG.md` in the same PR. Run `npm run test:ham` and `npm run check:publication` in addition to the upstream checks.
 4. If you add or change a data source, update [DATA_SOURCES.md](DATA_SOURCES.md) with its license and attribution. **Don't add data you don't have the right to redistribute** — fetch it at runtime instead.
 5. Describe what you changed and how you verified it (screenshots welcome for anything visual).
 

@@ -38,6 +38,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node scripts/run-unit-tests.mjs",
+    "test:ham": "node --test src/profiles/*.test.mjs src/space/*.test.mjs src/data/hamRadio.test.mjs src/data/satellites*.test.mjs src/voice/localModels.test.mjs src/voice/gevActions.test.mjs src/voice/gevRealtime.test.mjs src/voice/hamSpeech.test.mjs server/*.test.mjs",
+    "check:publication": "node scripts/check-publication.mjs",
+    "docs:version": "node scripts/sync-doc-version.mjs",
     "test:track": "node scripts/track-regression.mjs",
     "qa:map-source-tray": "node scripts/qa-map-source-tray.mjs"
   },
