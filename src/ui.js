@@ -8530,6 +8530,20 @@ export class StyleManager {
    * Captures the current camera position and orientation as a serializable object.
    * @returns {{lat: number, lon: number, alt: number, heading: number, pitch: number, roll: number}|null}
    */
+  getProfileSetup() {
+    return { layers: this._layerStateCoordinator?.getDurableState(), visual: this.getVisualState(), camera: this.getCameraState(), panels: this._buildSharePanelState() };
+  }
+
+  async applyProfileSetup(snapshot) {
+    await this.applyVisualState(snapshot.visual || {});
+    this._restorePanelState(snapshot.panels);
+    if (snapshot.camera) {
+      const c = snapshot.camera;
+      this.viewer.camera.cancelFlight();
+      this.viewer.camera.setView({ destination: Cesium.Cartesian3.fromDegrees(c.lon, c.lat, c.alt), orientation: { heading: Cesium.Math.toRadians(c.heading), pitch: Cesium.Math.toRadians(c.pitch), roll: Cesium.Math.toRadians(c.roll) } });
+    }
+  }
+
   getCameraState() {
     const carto = this.viewer.camera.positionCartographic;
     if (!carto) return null;

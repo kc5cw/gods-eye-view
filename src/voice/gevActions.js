@@ -20,6 +20,12 @@ import { isPickedWorldPosition } from '../data/scenePick.js';
 import { resolveRegionRingForQuery } from '../annotations/annotationResolver.js';
 import { normalizeRadioCountryInput } from '../data/radioCountry.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
+import { getSpaceExplorer, stopWebbTracking } from '../space/spaceExplorer.js';
+import { getGeographicOutlines } from '../space/geographicOutlines.js';
+import { getSatelliteCoverage } from '../space/satelliteCoverage.js';
+import { getHamPassPlanner, passSummary } from '../space/hamPassPlanner.js';
+import { normalizeHamArgs } from '../space/hamToolArgs.js';
+import { getHamRadioPanel } from '../space/hamRadioPanel.js';
 
 const ALLOWED_STYLES = new Set(['normal', 'retro', 'surveillance', 'thermal', 'anime', 'noir', 'snow']);
 const PANEL_ALIASES = new Map([
@@ -150,6 +156,9 @@ const LAYER_ALIASES = new Map([
   ['earthquakes', 'earthquakes'],
   ['quakes', 'earthquakes'],
   ['satellites', 'satellites'],
+  ['ham radio', 'ham-radio'],
+  ['ham-radio', 'ham-radio'],
+  ['amateur radio', 'ham-radio'],
   ['space mission', 'rocket-launches'],
   ['space missions', 'rocket-launches'],
   ['missions', 'rocket-launches'],
@@ -411,6 +420,99 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
         label: layer?.name || layerId,
         ...lifecycleSummary,
       };
+    }
+
+    if (name === 'get_ham_observers') return { ok: true, areas: getHamPassPlanner(viewer).areas(annotations?.list?.() || []).map(({ id, label }) => ({ id, label })) };
+    if (name === 'plan_ham_passes' || name === 'get_ham_pass_details') {
+      try {
+        const hamArgs = normalizeHamArgs(args);
+        const enabled = await runGevAction('set_layer_visibility', { layerId: 'ham-radio', enabled: true }, runOptions);
+        if (!enabled.ok || !current()) return { ...enabled, action: name, ok: false, cancelled: !current() };
+        const planner = getHamPassPlanner(viewer);
+        if (name === 'get_ham_pass_details') {
+          const result = planner.details(hamArgs.passIndex ?? 1);
+          getHamRadioPanel(viewer).showHamPassResult(planner.lastPlan, hamArgs.passIndex ?? 1);
+          return result;
+        }
+        const plan = await planner.plan(hamArgs, annotations?.list?.() || [], runOptions);
+        if (current() && dataManager.isEnabled('ham-radio')) getHamRadioPanel(viewer).showHamPassResult(plan);
+        return passSummary(plan);
+      } catch (error) { return { ok: false, action: name, error: error.message, ...(error.choices ? { choices: error.choices } : {}) }; }
+    }
+    if (name === 'outline_geographic_area') {
+      try {
+        if (args.flyTo !== false) { interruptCameraMotion('outline'); stopAllTracking(viewer, dataManager); }
+        const result = await getGeographicOutlines(viewer).draw(args, runOptions);
+        getSpaceExplorer(viewer).showGeographyResult(result);
+        return result;
+      } catch (error) { return { ok: false, action: name, error: error.message }; }
+    }
+    if (name === 'clear_geographic_outlines') return getGeographicOutlines(viewer).clear();
+    if (name === 'show_satellite_coverage') {
+      try {
+        const enabled = await runGevAction('set_layer_visibility', { layerId: 'ham-radio', enabled: true }, runOptions);
+        if (!enabled.ok || !current()) return { ...enabled, action: name, ok: false, cancelled: !current() };
+        const result = await getSatelliteCoverage(viewer).show(args, runOptions);
+        if (result.ok && current() && dataManager.isEnabled('ham-radio')) {
+          await runGevAction('zoom_to_globe', {}, runOptions);
+          if (current() && result.center) viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(result.center[0], result.center[1], 18_000_000), orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 }, duration: 1.5 });
+          getHamRadioPanel(viewer).showCoverageResult(result);
+        }
+        return result;
+      } catch (error) { return { ok: false, action: name, error: error.message }; }
+    }
+    if (name === 'clear_satellite_coverage') return getSatelliteCoverage(viewer).clear();
+
+    if (name === 'track_james_webb') {
+      if (!current()) return { ok: false, action: name, cancelled: true };
+      interruptCameraMotion('track:webb');
+      stopAllTracking(viewer, dataManager);
+      try { return await getSpaceExplorer(viewer).track(runOptions); }
+      catch (error) { return { ok: false, action: name, error: error.message }; }
+    }
+
+    if (name === 'show_latest_webb_image') {
+      try { return await getSpaceExplorer(viewer).latestImage(runOptions); }
+      catch (error) { return { ok: false, action: name, error: error.message }; }
+    }
+
+    if (name === 'filter_satellites_by_launch_provider') {
+      const provider = String(args.provider || '').toLowerCase();
+      if (!['spacex', 'all'].includes(provider)) return { ok: false, action: name, error: 'Supported launch providers: spacex, all' };
+      if (provider === 'all') return runGevAction('show_satellite_constellation', { constellation: 'all' }, runOptions);
+      const enabled = await runGevAction('set_layer_visibility', { layerId: 'satellites', enabled: true }, runOptions);
+      if (!enabled.ok || !current()) return { ok: false, action: name, error: enabled.error || 'Cancelled', cancelled: !current() };
+      const applied = dataManager.setLayerParams('satellites', { catalog: 'spacex', constellation: 'all', showPoints: true, showOrbits: false }, { origin: 'voice' });
+      if (applied === false) return { ok: false, action: name, error: 'Could not apply SpaceX launch filter' };
+      const summary = await dataManager.layers.get('satellites')?.module?.getLaunchProviderSummary?.();
+      if (!current()) return { ok: false, action: name, cancelled: true };
+      if (!summary?.ok) return { ok: false, action: name, error: summary?.error || 'SpaceX catalog unavailable' };
+      await runGevAction('zoom_to_globe', {}, runOptions);
+      const result = { ...summary, action: name };
+      getSpaceExplorer(viewer).showSatelliteResult(result);
+      return result;
+    }
+
+    if (name === 'show_satellite_constellation') {
+      const constellation = String(args.constellation || '').toLowerCase();
+      if (!['all', 'iridium'].includes(constellation)) {
+        return { ok: false, action: name, error: 'Supported constellation filters: all, iridium' };
+      }
+      const enabled = await runGevAction('set_layer_visibility', { layerId: 'satellites', enabled: true }, runOptions);
+      if (!enabled.ok) return { ...enabled, action: name };
+      if (runOptions.signal?.aborted || runOptions.isCurrent?.() === false) {
+        return { ok: false, action: name, cancelled: true };
+      }
+      const applied = dataManager.setLayerParams('satellites', {
+        constellation, showPoints: true, showOrbits: true,
+        ...(dataManager.layers.get('satellites')?.module?.getParams?.().catalog === 'spacex' ? { catalog: 'core' } : {}),
+      }, { origin: 'voice' });
+      const summary = dataManager.layers.get('satellites')?.module?.getConstellationSummary?.();
+      if (applied === false || !summary || summary.count === 0) {
+        return { ok: false, action: name, error: 'No matching satellites available in the current orbital feed', ...summary };
+      }
+      await runGevAction('zoom_to_globe', {}, runOptions);
+      return { ok: true, action: name, ...summary };
     }
 
     if (name === 'select_nearest_aircraft') {
@@ -899,6 +1001,7 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
     }
 
     if (name === 'track_entity') {
+      if (/\b(?:jwst|james\s+webb|webb(?:\s+space)?\s+telescope)\b/i.test(String(args.query || args.name || ''))) return runGevAction('track_james_webb', {}, runOptions);
       return trackEntity(viewer, dataManager, styleManager, args);
     }
 
@@ -915,6 +1018,7 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
     }
 
     if (name === 'clear_annotations') {
+      getGeographicOutlines(viewer).clear();
       return clearAnnotations(annotations);
     }
 
@@ -1736,6 +1840,7 @@ async function trackEntity(viewer, dataManager, styleManager, args = {}) {
 
 /** Releases tracking/selection on every entity layer family. */
 function stopAllTracking(viewer, dataManager) {
+  stopWebbTracking(viewer);
   const released = [];
   const failed = new Set();
   for (const family of TRACKABLE_FAMILIES) {

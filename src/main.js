@@ -6,6 +6,7 @@ import flightsLayer from './data/flights.js';
 import militaryFlightsLayer from './data/militaryFlights.js';
 import earthquakesLayer from './data/earthquakes.js';
 import satellitesLayer from './data/satellites.js';
+import hamRadioLayer from './data/hamRadio.js';
 import rocketLaunchesLayer from './data/rocketLaunches.js';
 import trafficLayer from './data/traffic.js';
 import cctvLayer from './data/cctv.js';
@@ -32,8 +33,14 @@ import {
 } from './renderGovernor.js';
 import { installScopeMask } from './scopeMask.js';
 import { initFirstRunExperience } from './firstRunExperience.js';
+import { installRenderRecovery } from './renderRecovery.js';
+import { installSatelliteTimeline } from './space/satelliteTimeline.js';
+import { installEditionBranding } from './edition.js';
+import { prepareProfileBoot, installCallsignProfiles } from './profiles/callsignProfiles.js';
 
 initLogoGaze();
+installEditionBranding();
+const profileBoot = prepareProfileBoot();
 
 /**
  * Extract a human-readable error message from any thrown value.
@@ -116,11 +123,29 @@ async function init() {
         document.body.appendChild(el);
         return el;
       })(),
-      msaaSamples: 4,
+      // Remote Chromium/WebView sessions have a substantially smaller GPU
+      // framebuffer budget than a full desktop browser. Four-sample MSAA plus
+      // a preserved drawing buffer can make the context disappear entirely.
+      // Cesium/Google tiles already provide their own anti-aliasing, so keep
+      // the primary framebuffer lean and recoverable.
+      msaaSamples: 1,
+      showRenderLoopErrors: false,
       contextOptions: {
         webgl: {
-          preserveDrawingBuffer: true,
+          antialias: false,
+          preserveDrawingBuffer: false,
+          powerPreference: 'high-performance',
         },
+      },
+    });
+
+    installRenderRecovery(viewer, {
+      onFatal: (message) => {
+        viewer.cesiumWidget.showErrorPanel(
+          'Map renderer paused.',
+          'Reload this page to restart the graphics engine. If it happens again, close other GPU-heavy browser tabs.',
+          new Error(message),
+        );
       },
     });
 
@@ -192,6 +217,7 @@ async function init() {
 
     // Initialize the style manager (post-processing, HUD, locations, share links)
     const styleManager = new StyleManager(viewer, { mapStackController });
+    installSatelliteTimeline(viewer);
     // The previous multi-canvas weather compositor remains disabled. Cockpit
     // clouds use a separate, capped low-resolution GPU pass that never attaches
     // Cesium fog or post-process stages and is fully stopped in map mode.
@@ -214,6 +240,7 @@ async function init() {
     dataManager.register(militaryFlightsLayer);
     dataManager.register(earthquakesLayer);
     dataManager.register(satellitesLayer);
+    dataManager.register(hamRadioLayer);
     dataManager.register(rocketLaunchesLayer);
     rocketLaunchesLayer.attachDataManager(dataManager);
     dataManager.register(trafficLayer);
@@ -325,6 +352,7 @@ async function init() {
       requestRender: governorRequestRender,
     };
     window.__godsEyeView.voiceCommands = initGevVoiceCommands({ viewer, styleManager, dataManager, sceneDirector, annotations });
+    window.__godsEyeView.callsignProfiles = await installCallsignProfiles({ viewer, styleManager, boot: profileBoot });
 
   } catch (error) {
     console.error("God's Eye View initialization failed:", error);

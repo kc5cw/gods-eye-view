@@ -2081,12 +2081,13 @@ export class DataLayerManager {
         controls.className = 'data-toggle-controls';
         controls.addEventListener('click', (event) => {
           const button = event.target?.closest?.('.data-toggle-chip');
-          if (!button || button.disabled) return;
+          if (!button || button.disabled || !this.isEnabled(layer.id)) return;
           // Re-read the live descriptor rather than trusting the rendered
           // chip, so a stale row can never apply an inverted toggle.
           const chip = this._rowControlsFor(layer.id)?.chips
             ?.find((entry) => entry.id === button.dataset.chipId);
           if (chip?.params) this.setLayerParams(layer.id, chip.params, { origin: 'user' });
+          else if (chip?.action) rowModule.onRowAction?.(chip.action);
         });
         row.appendChild(controls);
         this._syncRowControls(controls, layer);

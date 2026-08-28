@@ -31,6 +31,7 @@ function paramsForLayer(id) {
     return { models3d: false, models3dMode: 'proximity', irBoost: true };
   }
   if (id === 'satellites') return { catalog: 'core', showPoints: false, showOrbits: false };
+  if (id === 'ham-radio') return { greyLine: true, nightVisibility: 'balanced' };
   if (id === 'cctv') {
     return {
       coverageMode: 'on',
@@ -155,8 +156,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 16);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 16);
+  assert.equal(REGISTERED_LAYER_IDS.length, 17);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 17);
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.throws(
     () => validateLayerStateRegistry([...LAYER_STATE_REGISTRY, LAYER_STATE_REGISTRY[0]]),

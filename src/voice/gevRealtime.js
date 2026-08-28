@@ -1,4 +1,9 @@
 import { createGevActionRunner, readLayerLifecycleSummary } from './gevActions.js';
+import { getSpaceExplorer } from '../space/spaceExplorer.js';
+import { getHamRadioPanel } from '../space/hamRadioPanel.js';
+import { installOrbitalStatus, registerOrbitalRefresh } from '../space/orbitalStatus.js';
+import { preserveSpokenHamSatellite } from '../space/hamToolArgs.js';
+import { hamSpeechText } from '../space/hamSpeech.js';
 import {
   DEFAULT_VOICE_TIER,
   VOICE_COST_LIMITS,
@@ -11,6 +16,7 @@ import {
 } from './voiceCost.js';
 
 const TOKEN_URL = '/api/realtime/token';
+import { preferredLocalModel } from './localModels.js';
 const REALTIME_CALLS_URL = 'https://api.openai.com/v1/realtime/calls';
 const STATUS = {
   idle: 'OFF',
@@ -198,9 +204,16 @@ export function initGevVoiceCommands({ viewer, styleManager, dataManager, sceneD
     window.__gevVoiceCommands.stop({ removeUi: true });
   }
   const runner = createGevActionRunner({ viewer, styleManager, dataManager, sceneDirector, annotations });
+  getSpaceExplorer(viewer).install(runner);
+  getHamRadioPanel(viewer).install(runner, {
+    setHamOptions: params => dataManager.setLayerParams('ham-radio', params, { origin: 'user' }),
+  });
+  installOrbitalStatus();
+  registerOrbitalRefresh('satellites', () => dataManager.isEnabled('satellites') && dataManager.refreshLayer('satellites'));
   const ui = createVoiceControl({ reset: true });
   const radioLayer = dataManager?.layers?.get('radio')?.module || null;
   const controller = new GevRealtimeController({ runner, ui, radioLayer, dataManager });
+  getSpaceExplorer(viewer).onModelChange = () => controller.stop();
   // Deferred annotation outlines finish AFTER their tool result returned. Feed the
   // final outcome (resolved / failed) into the conversation so the model can honestly
   // confirm — or correct — what it narrated about a boundary it never saw land.
@@ -215,6 +228,8 @@ export function initGevVoiceCommands({ viewer, styleManager, dataManager, sceneD
     else controller.start({ pushToTalk: false });
   };
   ui.button.addEventListener('click', controller.buttonHandler);
+  controller.speakerHandler = () => controller.testSpeakerPlayback();
+  ui.speakerButton?.addEventListener('click', controller.speakerHandler);
   if (ui.tierButton) {
     controller.tierHandler = () => controller.toggleVoiceTier();
     ui.tierButton.addEventListener('click', controller.tierHandler);
@@ -234,8 +249,20 @@ export class GevRealtimeController {
     this.radioVoiceDucked = false;
     this.pc = null;
     this.dc = null;
+    this.voiceBackend = 'openai';
     this.stream = null;
     this.audioEl = null;
+    this.localCaptureContext = null;
+    this.localCaptureSource = null;
+    this.localCaptureProcessor = null;
+    this.localCaptureSilence = null;
+    this.localPlaybackContext = null;
+    this.localPlaybackOutput = null;
+    this.localPlaybackSources = new Set();
+    this.localPlaybackNextAt = 0;
+    this.localAudioBytesReceived = 0;
+    this.localAudioChunksPlayed = 0;
+    this.speakerTestPending = false;
     this.visualizerAudioContext = null;
     this.visualizerAnalyser = null;
     this.visualizerSource = null;
@@ -305,6 +332,7 @@ export class GevRealtimeController {
     }) || null;
     this.radioVisibilityUnsubscribe = null;
     this.pushToTalkMode = false;
+    this.localAwaitingTranscript = false;
     this.pushToTalkKeyHeld = false;
     this.spaceKeyHeld = false;
     this.shortcutKeyDownHandler = null;
@@ -342,8 +370,8 @@ export class GevRealtimeController {
     this.pushToTalkMode = pushToTalk;
     this.pushToTalkKeyHeld = pushToTalkKeyHeld;
     this.spaceKeyHeld = spaceKeyHeld;
-    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
-      this.setStatus('error', 'WebRTC microphone support unavailable');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.setStatus('error', 'Browser microphone support unavailable');
       return;
     }
 
@@ -374,19 +402,29 @@ export class GevRealtimeController {
     let localStream = null;
     let localPc = null;
     try {
+      // This must run synchronously in the MIC click/Space key handler, BEFORE
+      // fetch or getUserMedia yields. Creating the output context on the first
+      // network audio packet loses user activation and can silently suspend it.
+      this.prepareSpeakerPlayback();
       const minted = await fetchRealtimeToken(this.voiceTier);
       const token = minted.token;
       if (this.abandonStart(epoch, { localStream, localPc })) return;
+      this.voiceBackend = minted.backend === 'local' ? 'local' : 'openai';
+      if (this.voiceBackend === 'openai' && !window.RTCPeerConnection) {
+        throw new Error('WebRTC support unavailable for the OpenAI voice backend');
+      }
       // Bind the session meter to the model actually served. An env override
       // (OPENAI_REALTIME_MODEL[_MINI]) can point a tier at a different model,
       // and pricing by the tier we asked for would then under-meter and let the
       // cap be overrun. Unrecognised ids bill at worst-case rates.
-      this.costTracker = createVoiceCostTracker({
-        modelId: minted.model || resolveVoiceModel(this.voiceTier).id,
-        limits: this.voiceLimits,
-      });
+      if (this.voiceBackend === 'openai') {
+        this.costTracker = createVoiceCostTracker({
+          modelId: minted.model || resolveVoiceModel(this.voiceTier).id,
+          limits: this.voiceLimits,
+        });
+      }
       const costState = this.costTracker.state();
-      if (!costState.ratesRecognized) {
+      if (this.voiceBackend === 'openai' && !costState.ratesRecognized) {
         console.warn(
           `[GEV voice] unrecognised Realtime model "${costState.modelId}" — `
           + 'billing this session at the most expensive known rates. Update the '
@@ -395,6 +433,7 @@ export class GevRealtimeController {
       }
       this.syncCostUi();
       this.debugLog('session.token.ready', {
+        backend: this.voiceBackend,
         hasToken: Boolean(token),
         servedModel: minted.model || null,
         servedTier: minted.tier || null,
@@ -412,6 +451,12 @@ export class GevRealtimeController {
       this.stream = localStream;
       this.setMicrophoneEnabled(!this.pushToTalkMode || this.pushToTalkKeyHeld);
       this.startVoiceVisualizer(localStream);
+
+      if (this.voiceBackend === 'local') {
+        await this.connectLocalVoice(minted, epoch);
+        if (this.abandonStart(epoch, { localStream, localPc })) return;
+        return;
+      }
 
       document.querySelectorAll('audio[data-gev-realtime-audio="true"]').forEach((el) => el.remove());
       this.audioEl = document.createElement('audio');
@@ -507,6 +552,251 @@ export class GevRealtimeController {
       const diagnostics = this.connectionDiagnostics();
       this.stop({ preserveStatus: true });
       this.reportError('Realtime connection', error, diagnostics);
+    }
+  }
+
+  async connectLocalVoice(sessionDescriptor, epoch) {
+    this.localSpeechSettings = { model: sessionDescriptor.session.speech_model, voice: sessionDescriptor.session.voice };
+    if (!window.WebSocket) throw new Error('WebSocket support unavailable');
+    const socketUrl = buildLocalVoiceWebSocketUrl(
+      sessionDescriptor.websocketPath,
+      sessionDescriptor.model,
+      window.location,
+    );
+    const socket = new WebSocket(socketUrl);
+    const channel = createWebSocketChannelAdapter(socket);
+    this.dc = channel;
+
+    channel.addEventListener('message', (event) => this.handleRealtimeEvent(event));
+    channel.addEventListener('error', (event) => {
+      if (this._tearingDown || this.dc !== channel || channel.readyState === 'connecting') return;
+      this.fatalError('Local voice WebSocket', event, this.connectionDiagnostics(channel));
+    });
+    channel.addEventListener('close', () => {
+      if (this._tearingDown || epoch !== this.startEpoch) return;
+      if (this.dc === channel && this.status !== 'idle' && this.status !== 'error') {
+        this.fatalError('Local voice WebSocket closed', null, this.connectionDiagnostics(channel));
+      }
+    });
+
+    await new Promise((resolve, reject) => {
+      const onOpen = () => {
+        socket.removeEventListener('error', onError);
+        resolve();
+      };
+      const onError = () => {
+        socket.removeEventListener('open', onOpen);
+        reject(new Error('Could not connect to the local voice service on Alex'));
+      };
+      socket.addEventListener('open', onOpen, { once: true });
+      socket.addEventListener('error', onError, { once: true });
+    });
+    if (epoch !== this.startEpoch || this.dc !== channel) return;
+
+    if (!this.sendRealtimeEvent({
+      type: 'session.update',
+      session: sessionDescriptor.session,
+    }, 'client.local_session_update')) {
+      throw new Error('Could not configure the local voice session');
+    }
+    this.startLocalMicrophoneCapture(this.stream);
+    const detail = this.pushToTalkMode
+      ? (this.pushToTalkKeyHeld ? 'Release Space to send' : 'Hold Space to talk')
+      : 'Ask or command';
+    this.setStatus('listening', detail);
+    this.debugLog('local_websocket.open', { connection: this.connectionDiagnostics(channel) });
+  }
+
+  startLocalMicrophoneCapture(stream) {
+    this.stopLocalMicrophoneCapture();
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('Web Audio support unavailable');
+    const context = new AudioContextClass({ sampleRate: 24000 });
+    const source = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(2048, 1, 1);
+    const silence = context.createGain();
+    silence.gain.value = 0;
+    processor.onaudioprocess = (event) => {
+      if (this.dc?.readyState !== 'open') return;
+      const input = event.inputBuffer.getChannelData(0);
+      // Keep sending silence when Space is released: server VAD cannot end
+      // a turn if the stream simply stops. Local voice is half-duplex while
+      // transcribing/thinking/speaking so room noise and speaker echo cannot
+      // replace an in-flight reply.
+      const muted = !this.stream?.getAudioTracks?.().some((track) => track.enabled);
+      const samples = muted || this.localVoiceBusy() ? new Float32Array(input.length) : input;
+      const pcm = resampleFloat32ToPcm16Bytes(samples, context.sampleRate, 24000);
+      this.sendRealtimeEvent({
+        type: 'input_audio_buffer.append',
+        audio: bytesToBase64(pcm),
+      }, 'client.input_audio');
+    };
+    source.connect(processor);
+    processor.connect(silence);
+    silence.connect(context.destination);
+    context.resume().catch(() => {});
+    this.localCaptureContext = context;
+    this.localCaptureSource = source;
+    this.localCaptureProcessor = processor;
+    this.localCaptureSilence = silence;
+  }
+
+  stopLocalMicrophoneCapture() {
+    this.localAwaitingTranscript = false;
+    if (this.localCaptureProcessor) this.localCaptureProcessor.onaudioprocess = null;
+    try { this.localCaptureSource?.disconnect(); } catch { /* no-op */ }
+    try { this.localCaptureProcessor?.disconnect(); } catch { /* no-op */ }
+    try { this.localCaptureSilence?.disconnect(); } catch { /* no-op */ }
+    this.localCaptureSource = null;
+    this.localCaptureProcessor = null;
+    this.localCaptureSilence = null;
+    if (this.localCaptureContext) {
+      this.localCaptureContext.close().catch(() => {});
+      this.localCaptureContext = null;
+    }
+  }
+
+  prepareSpeakerPlayback() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error('Browser speaker audio support unavailable');
+    if (!this.localPlaybackContext || this.localPlaybackContext.state === 'closed') {
+      // Let the output device choose its native sample rate. Individual speech
+      // buffers remain 24 kHz and Web Audio resamples them for the laptop.
+      const context = new AudioContextClass();
+      const output = context.createAnalyser();
+      output.fftSize = 64;
+      output.smoothingTimeConstant = 0.72;
+      output.connect(context.destination);
+      this.localPlaybackContext = context;
+      this.localPlaybackOutput = output;
+      this.localPlaybackNextAt = context.currentTime;
+      this.localAudioBytesReceived = 0;
+      this.localAudioChunksPlayed = 0;
+      context.onstatechange = () => {
+        if (this.localPlaybackContext !== context) return;
+        if (this.ui?.speakerButton) this.ui.speakerButton.dataset.audioState = context.state;
+        this.debugLog('speaker.state', { state: context.state });
+      };
+      // A silent one-frame buffer primes Safari as well as Chromium, without
+      // recording anything or making a startup noise.
+      const primer = context.createBufferSource();
+      primer.buffer = context.createBuffer(1, 1, context.sampleRate);
+      primer.connect(output);
+      primer.onended = () => primer.disconnect();
+      primer.start(0);
+    }
+    const context = this.localPlaybackContext;
+    if (this.ui?.speakerButton) this.ui.speakerButton.dataset.audioState = context.state;
+    if (context.state !== 'running') {
+      context.resume().catch((error) => {
+        if (this.localPlaybackContext !== context) return;
+        this.fatalError('Speaker playback', error, { audioState: context.state });
+      });
+    }
+    return context;
+  }
+
+  async testSpeakerPlayback() {
+    if (this.speakerTestPending) return;
+    const epoch = this.startEpoch;
+    const wasActive = this.isActive();
+    try {
+      this.prepareSpeakerPlayback();
+      // While talking, this same button is a user-gesture sound-unlock action.
+      // Never mix a diagnostic phrase into an ongoing conversation.
+      if (wasActive) return;
+      this.speakerTestPending = true;
+      this.ui.detail.textContent = 'Testing local speaker…';
+      const descriptor = await fetchRealtimeToken(this.voiceTier);
+      if (epoch !== this.startEpoch) return;
+      if (descriptor.backend !== 'local') throw new Error('Spoken speaker test requires the local voice backend');
+      this.voiceBackend = 'local';
+      this.syncCostUi();
+      const response = await fetch('/api/local-voice/audio/speech', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: descriptor.session.speech_model,
+          voice: descriptor.session.voice,
+          input: 'Local voice playback is working. You can talk to me now.',
+          response_format: 'pcm',
+        }),
+      });
+      if (!response.ok) throw new Error(`Local speaker test failed: HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (epoch !== this.startEpoch) return;
+      if (bytes.length < 2) throw new Error('Local speech service returned no audio');
+      this.queueLocalPcm16Audio(bytesToBase64(bytes));
+      this.ui.detail.textContent = this.localPlaybackContext?.state === 'running'
+        ? 'Speaker test playing'
+        : 'Click speaker again to enable sound';
+    } catch (error) {
+      if (epoch === this.startEpoch) this.reportError('Speaker test', error);
+    } finally {
+      this.speakerTestPending = false;
+    }
+  }
+
+  queueLocalPcm16Audio(encodedAudio) {
+    if (this.voiceBackend !== 'local' || !encodedAudio) return;
+    this.prepareSpeakerPlayback();
+    this.visualizerOutputAnalyser = this.localPlaybackOutput;
+    this.visualizerOutputData ||= new Uint8Array(this.localPlaybackOutput.frequencyBinCount);
+    const bytes = base64ToBytes(encodedAudio);
+    if (bytes.byteLength < 2) return;
+    const frameCount = Math.floor(bytes.byteLength / 2);
+    this.localAudioBytesReceived += bytes.byteLength;
+    if (this.ui?.speakerButton) this.ui.speakerButton.dataset.audioBytes = String(this.localAudioBytesReceived);
+    if (this.isActive() && this.ui?.detail) {
+      this.ui.detail.textContent = 'Speaking locally…';
+      this.ui.detail.title = 'Playing the local assistant through your browser output device';
+    }
+    const buffer = this.localPlaybackContext.createBuffer(1, frameCount, 24000);
+    const channelData = buffer.getChannelData(0);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let index = 0; index < frameCount; index++) {
+      channelData[index] = view.getInt16(index * 2, true) / 32768;
+    }
+    const source = this.localPlaybackContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.localPlaybackOutput);
+    const startAt = Math.max(this.localPlaybackContext.currentTime + 0.01, this.localPlaybackNextAt);
+    this.localPlaybackNextAt = startAt + buffer.duration;
+    this.localPlaybackSources.add(source);
+    source.onended = () => {
+      const finished = this.localPlaybackSources.delete(source);
+      source.disconnect();
+      if (finished) this.localAudioChunksPlayed += 1;
+      if (this.ui?.speakerButton) this.ui.speakerButton.dataset.playedChunks = String(this.localAudioChunksPlayed);
+      if (finished && !this.localPlaybackSources.size && !this.isActive() && this.ui?.detail) {
+        this.ui.detail.textContent = 'Speaker test complete';
+      }
+      if (finished && !this.localPlaybackSources.size && this.isActive() && !this.responseActive) {
+        this.localHamSpeaking = false;
+        this.setStatus('listening', 'Ask or command');
+      }
+    };
+    source.start(startAt);
+  }
+
+  clearLocalPlaybackQueue() {
+    for (const source of this.localPlaybackSources) {
+      try { source.stop(); } catch { /* no-op */ }
+    }
+    this.localPlaybackSources.clear();
+    this.localPlaybackNextAt = this.localPlaybackContext?.currentTime || 0;
+  }
+
+  stopLocalVoiceAudio() {
+    this.cancelHamSpeech();
+    this.stopLocalMicrophoneCapture();
+    this.clearLocalPlaybackQueue();
+    try { this.localPlaybackOutput?.disconnect(); } catch { /* no-op */ }
+    this.localPlaybackOutput = null;
+    if (this.localPlaybackContext) {
+      this.localPlaybackContext.onstatechange = null;
+      this.localPlaybackContext.close().catch(() => {});
+      this.localPlaybackContext = null;
     }
   }
 
@@ -810,7 +1100,7 @@ export class GevRealtimeController {
       // flag the accounting as INCOMPLETE and say so in the readout. Not a
       // "lower bound" — the estimate can also run high (worst-case rates for
       // residuals/unknown models), so it is simply partial, not directional.
-      if (this.responseActive) this.costTracker.markIncomplete();
+      if (this.responseActive && this.voiceBackend === 'openai') this.costTracker.markIncomplete();
       try { this.dc.close(); } catch { /* no-op */ }
       this.dc = null;
     }
@@ -818,6 +1108,7 @@ export class GevRealtimeController {
       try { this.pc.close(); } catch { /* no-op */ }
       this.pc = null;
     }
+    this.stopLocalVoiceAudio();
     this._tearingDown = false;
     if (this.stream) {
       this.stopVoiceVisualizer();
@@ -855,6 +1146,10 @@ export class GevRealtimeController {
     if (removeUi && this.ui?.tierButton && this.tierHandler) {
       this.ui.tierButton.removeEventListener('click', this.tierHandler);
       this.tierHandler = null;
+    }
+    if (removeUi && this.ui?.speakerButton && this.speakerHandler) {
+      this.ui.speakerButton.removeEventListener('click', this.speakerHandler);
+      this.speakerHandler = null;
     }
     if (removeUi) {
       if (this.shortcutKeyDownHandler) document.removeEventListener('keydown', this.shortcutKeyDownHandler);
@@ -921,6 +1216,8 @@ export class GevRealtimeController {
     }
     const cleanText = String(text || '').trim();
     if (!cleanText) return;
+    this.cancelHamSpeech();
+    this.lastHamUserText = cleanText;
     this.cancelRadioHandoff({ abortTools: true });
     this.supersedeActiveResponseForUserTurn();
     const itemEvent = {
@@ -999,6 +1296,109 @@ export class GevRealtimeController {
     if (!sent) this.responseCreatePending = false;
   }
 
+  localVoiceBusy() {
+    return Boolean(this.localAwaitingTranscript || this.responseActive
+      || this.responseCreatePending || this.activeToolAbortControllers.size
+      || this.localPlaybackSources.size || this.localHamSpeechAbort);
+  }
+
+  cancelHamSpeech() {
+    this.localHamSpeechAbort?.abort(); this.localHamSpeechAbort = null;
+    if (this.localHamSpeaking) this.clearLocalPlaybackQueue();
+    this.localHamSpeaking = false;
+  }
+
+  async requestLocalSpeech(text, signal) {
+    if (!this.localSpeechSettings?.model || !this.localSpeechSettings?.voice) throw new Error('Reconnect the microphone to load local speech settings.');
+    const response = await fetch('/api/local-voice/audio/speech', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+      body: JSON.stringify({ ...this.localSpeechSettings, input: text, response_format: 'pcm' }),
+    });
+    if (!response.ok) throw new Error(`Local speech service HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length < 2 || bytes.length > 12_000_000) throw new Error('Invalid local speech audio');
+    return bytes;
+  }
+
+  async speakHamResult(result) {
+    this.cancelHamSpeech();
+    const controller = new AbortController(), channel = this.dc, epoch = this.startEpoch;
+    this.localHamSpeechAbort = controller;
+    try {
+      const text = hamSpeechText(result);
+      this.setLocalVoiceCaption(text);
+      this.setStatus('executing', 'Preparing verified local speech…');
+      const bytes = await this.requestLocalSpeech(text, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]));
+      if (controller.signal.aborted || this.dc !== channel || this.startEpoch !== epoch || channel?.readyState !== 'open') return;
+      this.localHamSpeaking = true;
+      this.setVoiceSpeaker('ai');
+      this.queueLocalPcm16Audio(bytesToBase64(bytes));
+    } catch (error) {
+      if (!controller.signal.aborted && this.dc === channel) this.reportError('Local pass speech', error);
+    } finally {
+      if (this.localHamSpeechAbort === controller) this.localHamSpeechAbort = null;
+    }
+  }
+
+  setLocalVoiceCaption(text) {
+    if (this.ui?.transcript) {
+      this.ui.transcript.textContent = text;
+      this.ui.transcript.hidden = !text;
+    }
+  }
+
+  handleLocalInputEvent(payload) {
+    if (payload.type === 'session.updated' && payload.session?.turn_detection?.create_response !== false) {
+      this.fatalError('Local voice turn configuration', new Error('The local speech server did not accept safe turn detection. Restart the patched speech service and reconnect.'));
+      return true;
+    }
+    if (payload.type === 'input_audio_buffer.speech_started') {
+      if (!this.localVoiceBusy()) {
+        this.userTurnPending = true;
+        this.setVoiceSpeaker('user');
+        this.setLocalVoiceCaption('Listening…');
+      }
+      return true;
+    }
+    if (payload.type === 'input_audio_buffer.speech_stopped') {
+      this.localAwaitingTranscript = true;
+      if (!this.responseActive && !this.responseCreatePending) {
+        this.setLocalVoiceCaption('Transcribing locally…');
+      }
+      return true;
+    }
+    if (payload.type === 'conversation.item.input_audio_transcription.completed') {
+      this.localAwaitingTranscript = false;
+      const transcript = String(payload.transcript || '').trim();
+      this.lastHamUserText = transcript;
+      this.userTurnPending = false;
+      if (!transcript) {
+        // Speaches otherwise starts a fresh response even for an empty noise
+        // transcript. Auto-response is disabled; only real words trigger it.
+        if (payload.item_id) this.sendRealtimeEvent({
+          type: 'conversation.item.delete', item_id: payload.item_id,
+        }, 'client.empty_transcript.delete');
+        if (!this.localVoiceBusy()) {
+          this.setLocalVoiceCaption('No words detected — please try again.');
+          this.flushPendingResponse();
+        }
+        return true;
+      }
+      this.setLocalVoiceCaption(`Heard: “${transcript}”`);
+      this.cancelHamSpeech();
+      this.requestUserTextResponse();
+      return true;
+    }
+    if (payload.type === 'conversation.item.input_audio_transcription.failed') {
+      this.localAwaitingTranscript = false;
+      this.userTurnPending = false;
+      this.setLocalVoiceCaption('Transcription failed — please try again.');
+      this.reportError('Local transcription', payload.error);
+      return true;
+    }
+    return false;
+  }
+
   async handleRealtimeEvent(event) {
     let payload = null;
     try {
@@ -1059,11 +1459,17 @@ export class GevRealtimeController {
       return;
     }
 
+    if (this.voiceBackend === 'local' && this.handleLocalInputEvent(payload)) return;
+
     if (payload.type === 'input_audio_buffer.speech_started') {
+      this.clearLocalPlaybackQueue();
       this.userTurnPending = true;
       this.pendingResponseInstructions = null;
       this.cancelRadioHandoff({ abortTools: true });
       this.setVoiceSpeaker('user');
+    }
+    if (payload.type === 'response.audio.delta' || payload.type === 'response.output_audio.delta') {
+      this.queueLocalPcm16Audio(payload.delta);
     }
     this.updateResponseState(payload);
     // The spend cap may have just ended the session from inside the usage
@@ -1163,7 +1569,9 @@ export class GevRealtimeController {
       let radioReservationToken = null;
       let isRadioFeatureCall = call.name === 'control_radio';
       try {
-        const parsedArguments = parseArguments(call.arguments);
+        const parsedArguments = call.name === 'plan_ham_passes' && this.voiceBackend === 'local'
+          ? preserveSpokenHamSatellite(parseArguments(call.arguments), this.lastHamUserText)
+          : parseArguments(call.arguments);
         const isRadioControlCall = call.name === 'control_radio';
         const isRadioVisibilityCall = call.name === 'set_layer_visibility'
           && parsedArguments.layerId === 'radio';
@@ -1343,6 +1751,12 @@ export class GevRealtimeController {
       return;
     }
     if (sentOutput && this.dc?.readyState === 'open') {
+      if (this.voiceBackend === 'local' && ['plan_ham_passes', 'get_ham_pass_details'].includes(lastResult?.action)) {
+        // Never ask the LLM to recreate the prediction table or frequencies.
+        // The local speech engine reads the exact computed result instead.
+        await this.speakHamResult(lastResult);
+        return;
+      }
       // The viewport-image send is best-effort context. It must never block the
       // response — a throw here would strand the turn at EXECUTING (M13). Guard
       // it so queueResponseCreate always runs, image or not.
@@ -1355,7 +1769,7 @@ export class GevRealtimeController {
       // result follows Radio in the same multi-intent response.
       this.queueResponseCreate(responseInstructionForToolResult(
         this.pendingRadioPlaybackResult || lastResult,
-      ));
+      ), { confirmationOnly: ['plan_ham_passes', 'get_ham_pass_details', 'outline_geographic_area', 'show_satellite_coverage', 'clear_geographic_outlines', 'clear_satellite_coverage'].includes(lastResult?.action) });
     }
     this.setStatus('listening', 'Ask or command');
   }
@@ -1374,6 +1788,8 @@ export class GevRealtimeController {
   }
 
   async sendVisualContextIfUseful(result) {
+    // The local text model cannot consume screenshots.
+    if (this.voiceBackend === 'local') return false;
     if (result?.action !== 'get_entity_context' || !this.dc || this.dc.readyState !== 'open') return false;
     const viewScale = result.scene?.basemap?.viewScale;
     if (!shouldSendViewportImage(viewScale)) return false;
@@ -1703,6 +2119,10 @@ export class GevRealtimeController {
 
   connectionDiagnostics(dataChannel = this.dc) {
     return {
+      voiceBackend: this.voiceBackend,
+      speakerAudioState: this.localPlaybackContext?.state || null,
+      receivedAudioBytes: this.localAudioBytesReceived,
+      playedAudioChunks: this.localAudioChunksPlayed,
       dataChannelState: dataChannel?.readyState || null,
       connectionState: this.pc?.connectionState || null,
       iceConnectionState: this.pc?.iceConnectionState || null,
@@ -1774,6 +2194,19 @@ export class GevRealtimeController {
    * disagree, which is exactly what "applies next session" means.
    */
   syncCostUi() {
+    if (this.voiceBackend === 'local') {
+      if (this.ui?.tierButton) {
+        this.ui.tierButton.textContent = 'LOCAL';
+        this.ui.tierButton.setAttribute('aria-pressed', 'false');
+        this.ui.tierButton.title = 'Local voice on Alex via Ollama, faster-whisper, and Kokoro';
+      }
+      if (this.ui?.costValue) {
+        this.ui.costValue.textContent = 'LOCAL';
+        this.ui.costValue.dataset.level = 'normal';
+        this.ui.costValue.title = 'Local voice on Alex — no metered voice API cost';
+      }
+      return;
+    }
     const state = this.costTracker.state();
     const pendingTier = resolveVoiceModel(this.voiceTier).tier;
     const isMini = pendingTier === 'mini';
@@ -1803,6 +2236,7 @@ export class GevRealtimeController {
    * left alone rather than reconnected mid-sentence.
    */
   toggleVoiceTier() {
+    if (this.voiceBackend === 'local') return this.voiceTier;
     // Reads the PERSISTED PREFERENCE, never the tracker. The tracker is bound
     // to the live session's model and is immutable, so deriving from it made
     // every click during a standard session select 'mini' again instead of
@@ -1923,6 +2357,10 @@ export class GevRealtimeController {
       this.userTurnPending = false;
       this.activeResponseId = payload.response?.id || payload.response_id || null;
       this.setVoiceSpeaker('ai');
+      if (this.voiceBackend === 'local' && this.ui?.detail) {
+        this.ui.detail.textContent = 'Thinking locally…';
+        this.ui.detail.title = 'Waiting for Ollama to generate a reply';
+      }
       return;
     }
     if (payload.type === 'response.done') {
@@ -1971,7 +2409,7 @@ export class GevRealtimeController {
     }
   }
 
-  queueResponseCreate(instructions) {
+  queueResponseCreate(instructions, { confirmationOnly = false } = {}) {
     if (this.userTurnPending) {
       this.debugLog('response.create.skipped_user_turn', {
         instructions: instructions || null,
@@ -1979,6 +2417,7 @@ export class GevRealtimeController {
       return;
     }
     this.pendingResponseInstructions = instructions || 'Briefly respond once. Do not repeat yourself.';
+    this.pendingConfirmationOnly = confirmationOnly;
     if (!this.responseActive && !this.responseCreatePending) this.flushPendingResponse();
   }
 
@@ -1992,11 +2431,16 @@ export class GevRealtimeController {
       this.dc.readyState !== 'open'
     ) return;
     const instructions = this.pendingResponseInstructions;
+    const confirmationOnly = this.pendingConfirmationOnly;
     this.pendingResponseInstructions = null;
+    this.pendingConfirmationOnly = false;
     this.responseCreatePending = true;
     const sent = this.sendRealtimeEvent({
       type: 'response.create',
-      response: { instructions },
+      // The action already finished. Do not make a RAM-offloaded local model
+      // process thousands of tool-schema tokens just to speak its confirmation.
+      // This is a per-response override; the next user turn keeps session tools.
+      response: { instructions, ...(this.voiceBackend === 'local' && confirmationOnly ? { tools: [], tool_choice: 'none' } : {}) },
     }, 'client.response_create.tool_followup');
     if (!sent) this.responseCreatePending = false;
   }
@@ -2026,6 +2470,30 @@ function hasStructuredViewIdentity(result) {
 }
 
 function responseInstructionForToolResult(result) {
+  if (['plan_ham_passes', 'get_ham_pass_details'].includes(result?.action)) {
+    if (!result.ok) return 'Pass planning failed. Explain the returned error briefly. Ask for a specific station address/coordinates or outline if needed. Do not invent pass times or radio frequencies.';
+    if (!result.count) return 'No qualifying passes were found in the searched interval. Say so and suggest another satellite, lower minimum elevation, or longer search up to seven days. Do not invent a pass.';
+    if (result.action === 'get_ham_pass_details') return 'Answer the user’s follow-up from the returned pass only. For frequencies, clearly distinguish YOUR uplink transmit MHz and downlink receive MHz, modes, and returned tone/operating notes. No invented tones or active-mode claims. The full Doppler/pointing table is in SPACE. Keep speech concise.';
+    if (result.spokenSummary) return `Read this verified confirmation exactly as plain speech, without additions or timezone conversion: ${JSON.stringify(result.spokenSummary)}`;
+    return 'Announce the first returned satellite and start time in UTC from its start.utc field. Never label local time as UTC. Say the pass list is in SPACE and current operation must be verified. Do not read all ten passes aloud.';
+  }
+  if (['outline_geographic_area', 'show_satellite_coverage', 'clear_geographic_outlines', 'clear_satellite_coverage'].includes(result?.action)) {
+    if (!result.ok) return 'The requested map change failed. Explain the error briefly, ask for a more specific name if ambiguous, and do not claim anything was drawn.';
+    if (result.action === 'outline_geographic_area') return 'Briefly confirm the returned place boundary is drawn, using its label and source. It is a cartographic boundary, not a legal survey. Do not invent details.';
+    if (result.action === 'show_satellite_coverage') return `Say exactly: "Showing ${result.count} satellite ground tracks and moving footprints at ${result.minimumElevation} degrees minimum elevation. These are predicted line-of-sight regions, not guaranteed radio coverage."`;
+    return 'Briefly confirm the requested map overlays were cleared.';
+  }
+  if (['filter_satellites_by_launch_provider', 'track_james_webb', 'show_latest_webb_image'].includes(result?.action)) {
+    if (!result.ok) return 'The space command failed. Briefly explain the returned error. Do not claim the view changed or retry automatically.';
+    if (result.action === 'filter_satellites_by_launch_provider') return `Say exactly: "Showing ${Number(result.count) || 0} SpaceX-launched satellites with available public orbits, including customer payloads.${result.complete ? '' : ' Catalog coverage is partial.'}" Do not confuse launch provider with owner or claim every historical launch is included.`;
+    if (result.action === 'track_james_webb') return `Say exactly: "Tracking the James Webb Space Telescope, about ${Number(result.distanceKm)} kilometers from Earth, using JPL's predicted position. This is not live telemetry."`;
+    return 'Briefly confirm the Webb image panel is open. Read its returned title and public release date, then summarize the returned science excerpt in one sentence. Attribute it to ESA/Webb. If stale is true, say the archive refresh failed and this is a cached release. Do not call this a live photograph or invent scientific findings.';
+  }
+  if (result?.action === 'show_satellite_constellation') {
+    if (!result.ok) return 'The map command failed. Briefly explain the error in the tool result. Do not claim any satellites were displayed.';
+    const label = result.constellation === 'iridium' ? 'Iridium satellites' : 'satellites';
+    return `Say exactly one confirmation of the verified map result: "Showing ${Number(result.count) || 0} ${label} from the available catalog.${result.complete ? '' : ' Some orbital data is unavailable.'}" Do not discuss fleet sizes, operational counts, history, or general knowledge.`;
+  }
   if (result?.action === 'control_radio' && result.radioPlaybackSuppressed) {
     if (result.audioState === 'paused') {
       return 'Briefly confirm the completed Radio action, then say that Radio remains paused as requested. Do not say the request was cancelled or that Radio is playing.';
@@ -2312,7 +2780,8 @@ function isNearlyBlackFrame(ctx, width, height) {
  * against its own tier assumption.
  */
 async function fetchRealtimeToken(tier = DEFAULT_VOICE_TIER) {
-  const url = `${TOKEN_URL}?tier=${encodeURIComponent(resolveVoiceModel(tier).tier)}`;
+  const localModel = preferredLocalModel();
+  const url = `${TOKEN_URL}?tier=${encodeURIComponent(resolveVoiceModel(tier).tier)}${localModel ? `&localModel=${encodeURIComponent(localModel)}` : ''}`;
   const response = await fetch(url, { cache: 'no-store' });
   const data = await response.json().catch(() => null);
   // Server echo first (authoritative, always present); the minted session
@@ -2330,9 +2799,84 @@ async function fetchRealtimeToken(tier = DEFAULT_VOICE_TIER) {
       : data?.error?.message;
     throw new Error(reason || `Realtime token failed: HTTP ${response.status}`);
   }
+  if (data?.backend === 'local') {
+    if (!data.websocketPath || !data.session || !servedModel) {
+      throw new Error('Local voice session response was incomplete');
+    }
+    return {
+      backend: 'local',
+      model: servedModel,
+      tier: 'local',
+      websocketPath: data.websocketPath,
+      session: data.session,
+      token: null,
+    };
+  }
   const token = data?.value || data?.client_secret?.value || data?.client_secret;
   if (!token) throw new Error('Realtime token response did not include a client secret');
-  return { token, model: servedModel, tier: servedTier };
+  return { backend: 'openai', token, model: servedModel, tier: servedTier };
+}
+
+export function buildLocalVoiceWebSocketUrl(path, model, locationLike) {
+  const protocol = locationLike?.protocol === 'https:' ? 'wss:' : 'ws:';
+  const host = locationLike?.host;
+  if (!host) throw new Error('Cannot determine the local voice WebSocket host');
+  const normalizedPath = String(path || '/api/local-voice/realtime');
+  const url = new URL(normalizedPath, `${protocol}//${host}`);
+  if (model) url.searchParams.set('model', model);
+  return url.toString();
+}
+
+export function createWebSocketChannelAdapter(socket) {
+  const stateNames = ['connecting', 'open', 'closing', 'closed'];
+  return {
+    get readyState() {
+      return stateNames[socket.readyState] || 'closed';
+    },
+    addEventListener(type, listener, options) {
+      socket.addEventListener(type, listener, options);
+    },
+    send(data) {
+      socket.send(data);
+    },
+    close() {
+      socket.close();
+    },
+  };
+}
+
+export function resampleFloat32ToPcm16Bytes(samples, inputRate, outputRate = 24000) {
+  const source = samples instanceof Float32Array ? samples : Float32Array.from(samples || []);
+  const sourceRate = Number(inputRate) || outputRate;
+  const targetRate = Number(outputRate) || 24000;
+  if (!source.length) return new Uint8Array();
+  const outputLength = Math.max(1, Math.round(source.length * targetRate / sourceRate));
+  const bytes = new Uint8Array(outputLength * 2);
+  const view = new DataView(bytes.buffer);
+  for (let index = 0; index < outputLength; index++) {
+    const sourcePosition = index * sourceRate / targetRate;
+    const left = Math.min(source.length - 1, Math.floor(sourcePosition));
+    const right = Math.min(source.length - 1, left + 1);
+    const fraction = sourcePosition - left;
+    const sample = Math.max(-1, Math.min(1,
+      source[left] + (source[right] - source[left]) * fraction));
+    const pcm = sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767);
+    view.setInt16(index * 2, pcm, true);
+  }
+  return bytes;
+}
+
+export function bytesToBase64(bytes) {
+  let binary = '';
+  for (let index = 0; index < bytes.length; index++) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
+}
+
+export function base64ToBytes(value) {
+  const binary = atob(String(value || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 
 function extractFunctionCalls(event) {
@@ -2563,6 +3107,8 @@ function createVoiceControl({ reset = false } = {}) {
         <span class="gev-mic-orbit"><img src="/mic.svg" alt="" /></span>
         <span class="gev-mic-label">ON/OFF</span>
       </button>
+      <button id="gev-voice-speaker" class="gev-voice-tier-btn" type="button" aria-label="Test speaker" title="Test local spoken audio without the microphone; enable sound during a session">🔊</button>
+      <div id="gev-voice-transcript" role="status" aria-live="polite" hidden></div>
       <div class="gev-voice-visualizer" aria-hidden="true">
         ${Array.from({ length: 15 }, (_, index) => `<span style="--bar:${index}"></span>`).join('')}
       </div>
@@ -2605,6 +3151,8 @@ function createVoiceControl({ reset = false } = {}) {
     helpDetail: root.querySelector('.gev-voice-help-detail'),
     errorDetail: root.querySelector('#gev-voice-error-detail'),
     tierButton: root.querySelector('#gev-voice-tier'),
+    speakerButton: root.querySelector('#gev-voice-speaker'),
+    transcript: root.querySelector('#gev-voice-transcript'),
     costValue: root.querySelector('#gev-voice-cost-value'),
   };
 }

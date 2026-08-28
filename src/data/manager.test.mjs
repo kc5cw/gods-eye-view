@@ -2795,6 +2795,35 @@ function collectByClass(node, className) {
 }
 
 /** A layer that declares a two-state chip plus a legend, like satellites. */
+test('row action chips dispatch only live enabled actions without changing saved parameters', async () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = { createElement: makeControlElement };
+  const manager = new DataLayerManager({});
+  const layer = makeRowControlLayer().module;
+  const calls = [];
+  layer.getRowControls = () => ({ chips: [{ id: 'passes', label: 'Pass planner', action: 'passes' }] });
+  layer.onRowAction = action => calls.push(action);
+  layer.setParams = () => { throw new Error('An open-panel action is not a saved layer parameter'); };
+  manager.register(layer);
+  try {
+    const container = makeControlElement(); manager.buildTogglePanel(container);
+    await manager.setEnabled('satellites', true);
+    const controls = container.querySelector('.data-toggle-controls');
+    const button = collectByClass(controls, 'data-toggle-chip')[0];
+    controls.listeners.click({ target: button });
+    assert.deepEqual(calls, ['passes']);
+    layer.getRowControls = () => ({ chips: [] });
+    controls.listeners.click({ target: button });
+    assert.equal(calls.length, 1, 'stale action ignored');
+    await manager.setEnabled('satellites', false);
+    controls.listeners.click({ target: button });
+    assert.equal(calls.length, 1, 'disabled layer ignored');
+  } finally {
+    await manager.destroyAll();
+    if (originalDocument === undefined) delete globalThis.document; else globalThis.document = originalDocument;
+  }
+});
+
 function makeRowControlLayer() {
   let mode = 'core';
   return {

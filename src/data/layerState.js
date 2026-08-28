@@ -211,8 +211,14 @@ const OPTION_GROUPS = Object.freeze({
     trackingIdOption('selectedMilitaryTrackingId', 'u', null),
   ]),
   satellites: Object.freeze([
-    enumOption('catalog', 'c', 'core', ['core', 'dense'], { core: 'c', dense: 'd' }),
+    enumOption('catalog', 'c', 'core', ['core', 'dense', 'spacex'], { core: 'c', dense: 'd', spacex: 'x' }),
     integerOption('selectedSatTrackingId', 't', null),
+  ]),
+  'ham-radio': Object.freeze([
+    booleanOption('greyLine', 'g', true),
+    enumOption('nightVisibility', 'n', 'balanced', ['contrast', 'balanced', 'bright'], {
+      contrast: 'c', balanced: 'b', bright: 'h',
+    }),
   ]),
   cctv: Object.freeze([
     enumOption('coverageMode', 'c', 'on', ['off', 'on', 'viewshed'], {
@@ -280,6 +286,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({ id: 'cctv', token: 'c', disposition: 'enabled+options', optionOwner: 'cctv' }),
   Object.freeze({ id: 'earthquakes', token: 'e', disposition: 'enabled-only' }),
   Object.freeze({ id: 'flights', token: 'f', disposition: 'enabled+options', optionOwner: 'flights' }),
+  Object.freeze({ id: 'ham-radio', token: 'h', disposition: 'enabled+options', optionOwner: 'ham-radio' }),
   Object.freeze({ id: 'local-dams', token: 'q', disposition: 'enabled-only' }),
   Object.freeze({ id: 'local-datacenters', token: 'd', disposition: 'enabled-only' }),
   Object.freeze({ id: 'local-firms', token: 'w', disposition: 'enabled-only' }),

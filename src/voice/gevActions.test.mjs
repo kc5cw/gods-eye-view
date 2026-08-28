@@ -7,6 +7,8 @@ import { DataLayerManager } from '../data/manager.js';
 import { getActiveCameraMotion, interruptCameraMotion, moveCamera } from '../cameraVerbs.js';
 import { reassertNavigationHandoff, runExplicitNavigation } from '../navigationPolicy.js';
 import { TR3B_CLASS } from '../data/tr3bRegistry.js';
+import { getHamPassPlanner } from '../space/hamPassPlanner.js';
+import { getHamRadioPanel } from '../space/hamRadioPanel.js';
 import {
   controlCctv,
   controlRadio,
@@ -15,6 +17,25 @@ import {
   formatTrackedEntityLabel,
   knownRadioLocation,
 } from './gevActions.js';
+
+test('ham actions normalize local-model arguments through the real action runner', async () => {
+  globalThis.window = globalThis.window || { clearTimeout, setTimeout };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const planner = getHamPassPlanner(viewer), explorer = getHamRadioPanel(viewer), shown = [];
+  const plan = { observer: { label: 'Test station' }, passes: [], generatedAt: Date.now(), searchedThrough: Date.now() + 86400_000, minimumElevation: 10 };
+  planner.plan = async args => { assert.equal(args.latitude, 39.7); assert.equal(args.days, 3); return plan; };
+  planner.lastPlan = plan;
+  planner.details = index => { assert.equal(index, 2); return { ok: true, action: 'get_ham_pass_details', count: 1 }; };
+  explorer.showHamPassResult = (_plan, index) => shown.push(index);
+  const dataManager = new DataLayerManager(viewer);
+  dataManager.register({ id: 'ham-radio', name: 'Ham Radio', init() {}, enable() {}, disable() {}, update() {}, updateInterval: -1 });
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const planned = await runner('plan_ham_passes', { latitude: '39.7', days: '3' });
+  assert.equal(planned.ok, true, JSON.stringify(planned));
+  assert.equal((await runner('get_ham_pass_details', { passIndex: '2' })).ok, true);
+  assert.deepEqual(shown, [undefined, 2]);
+  assert.equal(dataManager.isEnabled('ham-radio'), true);
+});
 
 test('track_entity narration names aircraft callsign → registration → icao24', () => {
   const found = { callsign: 'SWA696', registration: 'N123AB', icao24: 'ae1fa4' };
@@ -27,6 +48,28 @@ test('track_entity narration names aircraft callsign → registration → icao24
   assert.equal(formatTrackedEntityLabel({ name: 'EVER GIVEN', mmsi: 353136000 }, 'q'), 'EVER GIVEN');
   assert.equal(formatTrackedEntityLabel({ noradId: 25544 }, 'q'), '25544');
   assert.equal(formatTrackedEntityLabel(null, 'the ISS'), 'the ISS');
+});
+
+test('Iridium action enables visible satellite points, applies filter, and reports catalog count', async () => {
+  globalThis.window = globalThis.window || { clearTimeout, setTimeout };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  viewer.trackedEntity = undefined;
+  const operations = [];
+  let enabled = false;
+  styleManager.resetToGlobeView = () => { operations.push('globe'); return { ok: true }; };
+  const dataManager = {
+    layers: new Map([['satellites', { module: { getConstellationSummary: () => ({ constellation: 'iridium', count: 80, complete: true }) } }]]),
+    getAll: () => [{ id: 'satellites', name: 'Satellites' }],
+    isEnabled: () => enabled,
+    setEnabled: async (_id, value) => { enabled = value; operations.push('enabled'); return true; },
+    setLayerParams: (_id, params) => { operations.push(params); return true; },
+  };
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const result = await runner('show_satellite_constellation', { constellation: 'iridium' });
+  assert.equal(result.ok, true);
+  assert.equal(result.count, 80);
+  assert.deepEqual(operations, ['enabled', { constellation: 'iridium', showPoints: true, showOrbits: true }, 'globe']);
+  assert.equal((await runner('show_satellite_constellation', { constellation: 'imaginary' })).ok, false);
 });
 
 test('track_entity runner narrates a callsign-less aircraft by its registration', async () => {

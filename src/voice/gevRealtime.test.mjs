@@ -7,6 +7,11 @@ import { DataLayerManager } from '../data/manager.js';
 import { controlRadio, createGevActionRunner } from './gevActions.js';
 import {
   computeDownscale,
+  buildLocalVoiceWebSocketUrl,
+  createWebSocketChannelAdapter,
+  resampleFloat32ToPcm16Bytes,
+  bytesToBase64,
+  base64ToBytes,
   renderFreshCesiumFrame,
   estimateDataUrlBytes,
   GevRealtimeController,
@@ -29,10 +34,182 @@ import {
 } from './gevRealtime.js';
 import { createVoiceCostTracker } from './voiceCost.js';
 
+test('local map confirmations omit tool schemas for one response only', () => {
+  const controller = new GevRealtimeController({ runner: async () => ({}), ui: {} });
+  const sent = []; controller.voiceBackend = 'local'; controller.dc = { readyState: 'open' };
+  controller.sendRealtimeEvent = event => { sent.push(event); return true; };
+  controller.queueResponseCreate('Confirm Colorado boundary.', { confirmationOnly: true });
+  assert.deepEqual(sent[0].response.tools, []); assert.equal(sent[0].response.tool_choice, 'none');
+  controller.responseCreatePending = false;
+  controller.queueResponseCreate('Continue normally.');
+  assert.equal(sent[1].response.tools, undefined);
+});
+
+test('local voice WebSocket stays on the app HTTPS origin', () => {
+  assert.equal(
+    buildLocalVoiceWebSocketUrl('/api/local-voice/realtime', 'hermes3:latest', {
+      protocol: 'https:',
+      host: 'gods-eye.local:4173',
+    }),
+    'wss://gods-eye.local:4173/api/local-voice/realtime?model=hermes3%3Alatest',
+  );
+});
+
+test('local voice WebSocket adapter presents data-channel-style states', () => {
+  const socket = {
+    readyState: 0,
+    addEventListener() {},
+    send(value) { this.sent = value; },
+    close() { this.closed = true; },
+  };
+  const channel = createWebSocketChannelAdapter(socket);
+  assert.equal(channel.readyState, 'connecting');
+  socket.readyState = 1;
+  assert.equal(channel.readyState, 'open');
+  channel.send('hello');
+  channel.close();
+  assert.equal(socket.sent, 'hello');
+  assert.equal(socket.closed, true);
+});
+
+test('local voice PCM conversion resamples, clamps, and round-trips base64', () => {
+  const bytes = resampleFloat32ToPcm16Bytes(
+    new Float32Array([-2, -1, 0, 0.5, 1, 2]),
+    48000,
+    24000,
+  );
+  assert.equal(bytes.byteLength, 6);
+  const view = new DataView(bytes.buffer);
+  assert.equal(view.getInt16(0, true), -32768);
+  assert.equal(view.getInt16(2, true), 0);
+  assert.equal(view.getInt16(4, true), 32767);
+  assert.deepEqual(base64ToBytes(bytesToBase64(bytes)), bytes);
+});
+
+test('speaker is unlocked synchronously before delayed audio and reused for PCM playback', async () => {
+  const priorWindow = globalThis.window;
+  const created = [];
+  const sources = [];
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'suspended';
+      this.sampleRate = 48000;
+      this.currentTime = 2;
+      this.destination = {};
+      this.resumeCalls = 0;
+      created.push(this);
+    }
+    createAnalyser() { return { frequencyBinCount: 32, connect() {}, disconnect() {} }; }
+    createBuffer(_channels, length, rate) {
+      const samples = new Float32Array(length);
+      return { duration: length / rate, getChannelData: () => samples, samples };
+    }
+    createBufferSource() {
+      const source = { connect() {}, disconnect() {}, start(time) { this.startAt = time; }, stop() {} };
+      sources.push(source);
+      return source;
+    }
+    resume() { this.resumeCalls++; this.state = 'running'; return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+  }
+  globalThis.window = { AudioContext: FakeAudioContext };
+  try {
+    const controller = new GevRealtimeController({ runner: async () => ({}), ui: { speakerButton: { dataset: {} } } });
+    controller.debugLog = () => {};
+    controller.voiceBackend = 'local';
+    const context = controller.prepareSpeakerPlayback();
+    assert.equal(created.length, 1);
+    assert.equal(context.resumeCalls, 1, 'resume happens before the caller yields');
+    assert.equal(sources[0].startAt, 0, 'silent primer starts inside the user gesture');
+    controller.queueLocalPcm16Audio(bytesToBase64(new Uint8Array([0, 64, 0, 192])));
+    assert.equal(created.length, 1, 'network packets never create a late output context');
+    assert.deepEqual(Array.from(sources[1].buffer.samples), [0.5, -0.5]);
+    assert.equal(controller.localAudioBytesReceived, 4);
+    sources[1].onended();
+    assert.equal(controller.localAudioChunksPlayed, 1);
+    assert.equal(controller.ui.speakerButton.dataset.playedChunks, '1');
+    context.state = 'suspended';
+    controller.prepareSpeakerPlayback();
+    assert.equal(context.resumeCalls, 2, 'the speaker button can resume an interrupted output device');
+    controller.stopLocalVoiceAudio();
+    assert.equal(context.state, 'closed');
+  } finally {
+    globalThis.window = priorWindow;
+  }
+});
+
+test('MIC start prepares the speaker before the first network await', () => {
+  const source = GevRealtimeController.prototype.start.toString();
+  assert.ok(source.indexOf('this.prepareSpeakerPlayback()') < source.indexOf('await fetchRealtimeToken'));
+});
+
+test('speaker test never requests microphone permission or starts microphone capture', () => {
+  const source = GevRealtimeController.prototype.testSpeakerPlayback.toString();
+  assert.doesNotMatch(source, /getUserMedia|startLocalMicrophoneCapture/);
+  assert.match(source, /\/api\/local-voice\/audio\/speech/);
+});
+
 test('push-to-talk recognizes Space by code or key', () => {
   assert.equal(isPushToTalkKey({ code: 'Space', key: 'Unidentified' }), true);
   assert.equal(isPushToTalkKey({ code: '', key: ' ' }), true);
   assert.equal(isPushToTalkKey({ code: 'KeyM', key: 'm' }), false);
+});
+
+test('local input starts exactly one response for words, not silence or a noise turn', () => {
+  const sent = [];
+  const ui = { transcript: { textContent: '', hidden: true } };
+  const controller = new GevRealtimeController({ runner: async () => ({}), ui });
+  controller.debugLog = () => {};
+  controller.setVoiceSpeaker = () => {};
+  controller.dc = { readyState: 'open' };
+  controller.sendRealtimeEvent = (value) => { sent.push(value); return true; };
+  controller.handleLocalInputEvent({ type: 'input_audio_buffer.speech_started' });
+  controller.handleLocalInputEvent({ type: 'input_audio_buffer.speech_stopped' });
+  assert.equal(controller.localVoiceBusy(), true);
+  controller.handleLocalInputEvent({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'Show me all of the Iridium satellites.' });
+  assert.equal(sent.filter(e => e.type === 'response.create').length, 1);
+  assert.match(ui.transcript.textContent, /Heard:.*Iridium/);
+  controller.responseActive = true;
+  controller.responseCreatePending = false;
+  controller.handleLocalInputEvent({ type: 'input_audio_buffer.speech_started' });
+  assert.equal(controller.userTurnPending, false, 'noise does not interrupt a reply');
+  controller.handleLocalInputEvent({ type: 'conversation.item.input_audio_transcription.completed', transcript: '  ', item_id: 'noise' });
+  assert.equal(controller.responseActive, true);
+  assert.equal(sent.filter(e => e.type === 'response.create').length, 1);
+  assert.deepEqual(sent.at(-1), { type: 'conversation.item.delete', item_id: 'noise' });
+});
+
+test('local microphone sends silence after push-to-talk release and during replies', () => {
+  const priorWindow = globalThis.window;
+  const sent = [];
+  class CaptureContext {
+    sampleRate = 24000;
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { return { connect() {}, disconnect() {} }; }
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    resume() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  }
+  globalThis.window = { AudioContext: CaptureContext };
+  try {
+    const controller = new GevRealtimeController({ runner: async () => ({}), ui: {} });
+    const track = { enabled: true };
+    controller.stream = { getAudioTracks: () => [track] };
+    controller.dc = { readyState: 'open' };
+    controller.sendRealtimeEvent = value => { sent.push(value); return true; };
+    controller.startLocalMicrophoneCapture(controller.stream);
+    const frame = { inputBuffer: { getChannelData: () => new Float32Array([0.4, -0.4]) } };
+    controller.localCaptureProcessor.onaudioprocess(frame);
+    assert.ok(base64ToBytes(sent.at(-1).audio).some(n => n !== 0));
+    track.enabled = false;
+    controller.localCaptureProcessor.onaudioprocess(frame);
+    assert.deepEqual([...base64ToBytes(sent.at(-1).audio)], [0, 0, 0, 0]);
+    track.enabled = true;
+    controller.responseActive = true;
+    controller.localCaptureProcessor.onaudioprocess(frame);
+    assert.deepEqual([...base64ToBytes(sent.at(-1).audio)], [0, 0, 0, 0]);
+    controller.stopLocalMicrophoneCapture();
+  } finally { globalThis.window = priorWindow; }
 });
 
 test('push-to-talk ignores typing targets and modified shortcuts', () => {

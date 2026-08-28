@@ -51,9 +51,15 @@ export const DATA_CREDITS = [
   {
     key: 'celestrak',
     html:
-      'Satellites (TLEs): CelesTrak ' +
+      'Satellites (TLE / OMM): CelesTrak ' +
       '(<a href="https://celestrak.org" target="_blank" rel="noopener">celestrak.org</a>), ' +
       'Dr. T.S. Kelso',
+  },
+  {
+    key: 'space-explorer',
+    html: 'SpaceX launch identification: <a href="https://planet4589.org/space/gcat/" target="_blank" rel="noopener">Jonathan McDowell / GCAT</a>. ' +
+      'Webb predicted ephemeris: <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">NASA/JPL Horizons</a>. ' +
+      'Webb image releases: <a href="https://esawebb.org/images/" target="_blank" rel="noopener">ESA/Webb (NASA, ESA &amp; CSA)</a>; full image-specific credit appears beside each image.',
   },
   {
     key: 'launch-library-2',
@@ -137,6 +143,13 @@ export const DATA_CREDITS = [
       'Internet-radio station directory: ' +
       '<a href="https://www.radio-browser.info/" target="_blank" rel="noopener">Radio Browser</a> ' +
       '(public domain; audio delivered directly by each broadcaster)',
+  },
+  {
+    key: 'ham-radio',
+    html: 'Amateur satellite radios: <a href="https://db.satnogs.org/" target="_blank" rel="noopener">SatNOGS DB</a>; ' +
+      'operating reports/instructions: <a href="https://www.amsat.org/status/" target="_blank" rel="noopener">AMSAT</a>; ' +
+      'orbit predictions: <a href="https://celestrak.org/" target="_blank" rel="noopener">CelesTrak</a>. ' +
+      'Predicted visibility is not guaranteed on-air availability.',
   },
   {
     key: 'reearth-terrain',

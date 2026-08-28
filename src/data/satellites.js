@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { twoline2satrec, propagate, gstime, eciToGeodetic, degreesLong, degreesLat } from 'satellite.js';
+import { twoline2satrec, json2satrec, propagate, gstime, eciToGeodetic, degreesLong, degreesLat } from 'satellite.js';
 import { registerPickOwner, unregisterPickOwner, isOwnedByOtherLayer, resolvePickId } from './pickRegistry.js';
 import { findNextIssPass } from './issPass.js';
 import {
@@ -32,6 +32,36 @@ import {
 } from './contextStore.js';
 import { holdContinuousRender, releaseContinuousRender } from '../renderGovernor.js';
 import { isExplicitLayerStateOrigin } from './layerState.js';
+import { elementEpoch, orbitalFreshness } from '../space/orbitalFreshness.js';
+import { publishOrbitalStatus, activateOrbitalStatus } from '../space/orbitalStatus.js';
+import { getSatelliteTime, zuluTime } from '../space/satelliteTime.js';
+
+const _orbitalFeeds = new Map();
+let _orbitalEpochs = [];
+function _orbitalHealth() {
+  const feeds = [..._orbitalFeeds.values()];
+  return {
+    epochs: _orbitalEpochs,
+    fetchedAt: feeds.length && feeds.every(f => f.fetchedAt) ? Math.min(...feeds.map(f => f.fetchedAt)) : null,
+    lastAttemptAt: feeds.length ? Math.min(...feeds.map(f => f.lastAttemptAt || 0)) || null : null,
+    stale: feeds.some(f => f.stale),
+    error: _lastError || (feeds.some(f => f.stale) ? 'CelesTrak cache fallback; Internet/source availability not confirmed' : null),
+  };
+}
+function _captureOrbitFeed(key, response, payload) {
+  const timestamp = name => Number(response.headers?.get?.(name)) || null;
+  _orbitalFeeds.set(key, payload ? {
+    fetchedAt: payload.orbitFetchedAt, lastAttemptAt: payload.upstreamAttemptAt, stale: payload.stale,
+  } : {
+    fetchedAt: timestamp('x-orbit-fetched-at'), lastAttemptAt: timestamp('x-orbit-attempt-at'),
+    stale: response.headers?.get?.('x-tle-cache') === 'STALE-ERROR',
+  });
+}
+function _publishOrbitalHealth() {
+  _orbitalEpochs = [..._catalog.values()].map(elementEpoch);
+  if (!isExtendedCatalog(_params.catalog)) _orbitalFeeds.delete('extended');
+  publishOrbitalStatus('satellites', 'Satellite catalog', { ..._orbitalHealth(), active: _enabled });
+}
 
 /**
  * Satellite Orbits — Real-time positions via CelesTrak TLE + SGP4 propagation.
@@ -73,6 +103,7 @@ const RING_ROTATION_MS = 1000;   // re-align baked orbit rings to current GMST e
  */
 const CATALOG_GROUPS = [
   { tag: 'stations', path: 'stations' },
+  { tag: 'iridium', path: 'iridium-NEXT' },
   { tag: 'visual', path: 'visual' },
   { tag: 'gps-ops', path: 'gps-ops' },
   { tag: 'glonass', path: 'glo-ops' },
@@ -162,12 +193,19 @@ const POINT_STYLES = {
     outlineWidth: 0,
   },
   // Dense-mode extras (Starlink): dim, small, points-only.
+  iridium: {
+    pixelSize: 7,
+    color: Cesium.Color.fromCssColorString('#8ed8ec'),
+    outlineColor: POINT_OUTLINE,
+    outlineWidth: 0,
+  },
   dense: {
     pixelSize: 3,
     color: _classColor('dense').withAlpha(0.9),
     outlineColor: POINT_OUTLINE,
     outlineWidth: 0,
   },
+  spacex: { pixelSize: 4, color: Cesium.Color.fromCssColorString('#70d9c4'), outlineColor: POINT_OUTLINE, outlineWidth: 0 },
 };
 
 /**
@@ -231,7 +269,7 @@ let _clickHandler = null;
 let _trackedEntityChangedRemove = null;
 
 // Runtime params (DataLayerManager.setLayerParams path)
-let _params = { catalog: 'core', showPoints: true, showOrbits: true }; // 'core' | 'dense'
+let _params = { catalog: 'core', showPoints: true, showOrbits: true, constellation: 'all' }; // 'core' | 'dense'
 let _denseIds = [];      // norad ids of dense extras, round-robin order
 let _denseCursor = 0;    // next dense id to re-propagate
 let _denseLoadToken = 0; // invalidates in-flight dense loads on mode flip/reload
@@ -247,6 +285,10 @@ let _denseLoadPromise = null;
 let _denseStatus = 'idle';
 /** @type {string|null} Why the last dense load failed, for the chip tooltip. */
 let _denseError = null;
+let _spaceXIds = new Set();
+let _spaceXSummary = null;
+const isExtendedCatalog = mode => mode === 'dense' || mode === 'spacex';
+const isExtendedGroup = group => group === 'dense' || group === 'spacex';
 /** Bumped on every bulk catalog mutation; keys the row-legend tally cache. */
 let _catalogRevision = 0;
 let _classTallyCache = { revision: -1, counts: null };
@@ -269,7 +311,8 @@ function _notifyRowControls() {
  * @returns {Record<string, number>} Class key → count.
  */
 function _classTally() {
-  if (_classTallyCache.counts && _classTallyCache.revision === _catalogRevision) {
+  if (_classTallyCache.counts && _classTallyCache.revision === _catalogRevision
+      && _classTallyCache.constellation === (_params.constellation || 'all')) {
     return _classTallyCache.counts;
   }
   const entries = [];
@@ -277,10 +320,11 @@ function _classTally() {
   // ISS is ingested as `visual`, and the legend must file it exactly where its
   // card does (STATION) rather than letting STATION vanish from the legend.
   for (const [noradId, sat] of _catalog) {
+    if (!_matchesConstellation(noradId)) continue;
     entries.push({ group: sat.group, isIss: noradId === ISS_NORAD });
   }
   const counts = tallySatelliteClasses(entries);
-  _classTallyCache = { revision: _catalogRevision, counts };
+  _classTallyCache = { revision: _catalogRevision, constellation: _params.constellation || 'all', counts };
   return counts;
 }
 
@@ -296,6 +340,25 @@ export function satelliteVisualsVisible(layerEnabled, requestedVisible) {
   return Boolean(layerEnabled) && Boolean(requestedVisible);
 }
 
+export function satelliteMatchesConstellation(name, constellation = 'all') {
+  return constellation === 'all' || (constellation === 'iridium'
+    && /^IRIDIUM\s+\d+\b/i.test(String(name).trim()) && !/\bDEB\b/i.test(String(name)));
+}
+
+function _matchesConstellation(noradId) {
+  if (_params.catalog === 'spacex' && !_spaceXIds.has(noradId)) return false;
+  return satelliteMatchesConstellation(_catalog.get(noradId)?.name, _params.constellation);
+}
+
+function _applyConstellationVisibility() {
+  for (const [id, point] of _points) point.show = _matchesConstellation(id) && id !== _trackedNorad;
+  for (const [id, path] of _orbitPaths) {
+    path.primitive.show = satelliteVisualsVisible(_enabled, _params.showOrbits) && _matchesConstellation(id);
+  }
+  _syncIssOverlay();
+  _viewer?.scene?.requestRender?.();
+}
+
 /**
  * Decide whether a valid catalog request represents a real mode transition.
  * Reapplying an already-active mode must not restart the dense TLE load.
@@ -304,7 +367,7 @@ export function satelliteVisualsVisible(layerEnabled, requestedVisible) {
  * @returns {boolean} Whether the catalog mode should change.
  */
 export function satelliteCatalogModeChanged(currentCatalog, requestedCatalog) {
-  return (requestedCatalog === 'core' || requestedCatalog === 'dense')
+  return (requestedCatalog === 'core' || isExtendedCatalog(requestedCatalog))
     && requestedCatalog !== currentCatalog;
 }
 
@@ -401,7 +464,7 @@ function _syncIssOverlay() {
   // Hidden when ISS is the tracked subject, and equally when ISS is DOCKED to
   // whatever is tracked: its ambient label would otherwise sit underneath the
   // tracked card at the same position.
-  const visible = _enabled && _params.showOrbits && _trackedNorad !== ISS_NORAD
+  const visible = _enabled && _params.showOrbits && _matchesConstellation(ISS_NORAD) && _trackedNorad !== ISS_NORAD
     && !_dockedCompanions.has(ISS_NORAD)
     && _catalog.has(ISS_NORAD) && _issDisplayCached();
   if (!visible) {
@@ -425,6 +488,17 @@ let _trackedFrameGeo = null; // { longitude, latitude, altitude } or null
 const _trackedFrameCartesian = new Cesium.Cartesian3();
 /** Optional deterministic clock used only by the production-frame test seam. */
 let _trackedFrameNowForTest = null;
+let _trackedTimeRevision = -1;
+let _timeUnsubscribe = null;
+function _satelliteDate(noradId, fallback = new Date()) {
+  if (!_viewer) return fallback;
+  const clock = getSatelliteTime(_viewer);
+  return clock.selection?.owner === 'satellites' && clock.selection.id === String(noradId) ? new Date(clock.now()) : fallback;
+}
+function _selectedOrbitRecord(noradId) {
+  const sat = _catalog.get(noradId);
+  return sat ? { id: String(noradId), name: sat.name.trim(), satrec: sat.satrec, epochMs: elementEpoch({ satrec: sat.satrec }) } : null;
+}
 
 // Scratch variables
 const _scratchCartesian = new Cesium.Cartesian3();
@@ -560,7 +634,7 @@ function _showOrbitPath(noradId, color) {
   const sat = _catalog.get(noradId);
   if (!sat || !_viewer) return;
 
-  const bakeDate = new Date();
+  const bakeDate = _satelliteDate(noradId);
   const basePositions = computeOrbitPath(sat.satrec, bakeDate);
   if (basePositions.length < 2) return;
 
@@ -591,6 +665,7 @@ function _showOrbitPath(noradId, color) {
     // GMST value (gstime is pure), so delta starts at exactly 0 and the
     // initial identity modelMatrix is correct until the first ring tick.
     gmstAtBake: gstime(bakeDate),
+    bakedAt: bakeDate.getTime(),
   });
 }
 
@@ -624,9 +699,9 @@ function _showOrbitPath(noradId, color) {
 function _updateOrbitPathRotations(nowDate) {
   if (_orbitPaths.size === 0) return;
 
-  for (const path of _orbitPaths.values()) {
+  for (const [id, path] of _orbitPaths) {
     if (!path.primitive) continue;
-    orbitFrameModelMatrix(path.gmstAtBake, nowDate, path.primitive.modelMatrix);
+    orbitFrameModelMatrix(path.gmstAtBake, _satelliteDate(id, nowDate), path.primitive.modelMatrix);
   }
 }
 
@@ -685,6 +760,7 @@ function _clearTracking(skipViewerUntrack = false, { origin = 'programmatic' } =
     return;
   }
   const clearedNorad = _trackedNorad;
+  if (_viewer) getSatelliteTime(_viewer).clear('satellites', clearedNorad);
   clearFocusTarget('satellites', _trackedNorad);
 
   const lastPos = _points.get(_trackedNorad);
@@ -693,7 +769,7 @@ function _clearTracking(skipViewerUntrack = false, { origin = 'programmatic' } =
   // and restore the original group palette from the shared style table (WS-D3)
   if (lastPos) {
     const style = _pointStyleFor(_trackedNorad, _catalog.get(_trackedNorad)?.group);
-    lastPos.show = true;
+    lastPos.show = _matchesConstellation(_trackedNorad);
     lastPos.pixelSize = style.pixelSize;
     lastPos.color = style.color;
     lastPos.outlineColor = style.outlineColor;
@@ -738,15 +814,17 @@ function _getTrackedFramePosition() {
   if (!sat) return null;
 
   const frameNumber = _viewer?.scene?.frameState?.frameNumber ?? -1;
-  if (frameNumber === -1 || frameNumber !== _trackedFrameNumber || _trackedFrameGeo === null) {
+  const timeRevision = _viewer ? getSatelliteTime(_viewer).revision : 0;
+  if (frameNumber === -1 || frameNumber !== _trackedFrameNumber || _trackedFrameGeo === null || timeRevision !== _trackedTimeRevision) {
     const pos = propagatePosition(
       sat.satrec,
-      _trackedFrameNowForTest ? new Date(_trackedFrameNowForTest()) : new Date(),
+      _trackedFrameNowForTest ? new Date(_trackedFrameNowForTest()) : _satelliteDate(_trackedNorad),
     );
     if (!pos) return _trackedFrameGeo; // propagation hiccup — keep last good sample
     _trackedFrameGeo = pos;
     Cesium.Cartesian3.fromDegrees(pos.longitude, pos.latitude, pos.altitude, undefined, _trackedFrameCartesian);
     _trackedFrameNumber = frameNumber;
+    _trackedTimeRevision = timeRevision;
     // Throttled inside; membership changes are rare, so resync the ISS ambient
     // gate only when the cluster actually changed.
     const clusterChanged = _refreshDockedCompanions(
@@ -826,6 +904,10 @@ function _contextSubjectMetadata(noradId, position = null) {
       noradId: String(noradId),
       class: satelliteClassLabel(sat.group, { isIss: noradId === ISS_NORAD }),
       altitude: altitudeKm === null ? '' : `${altitudeKm.toLocaleString('en-US')} km`,
+      ...(_viewer && getSatelliteTime(_viewer).mode !== 'live' ? {
+        predictionTime: zuluTime(getSatelliteTime(_viewer).now()),
+        timeMode: getSatelliteTime(_viewer).mode + ' orbital prediction, not current position',
+      } : {}),
     },
   };
 }
@@ -856,7 +938,7 @@ async function _reconcileTrackedSubjectContext() {
   // settle called a dense subject missing and deleted its record; the record
   // then stayed gone, because a refresh can update an existing record but
   // cannot recreate one.
-  const denseSettlement = _params.catalog === 'dense' ? _denseLoadPromise : null;
+  const denseSettlement = isExtendedCatalog(_params.catalog) ? _denseLoadPromise : null;
   if (denseSettlement) {
     try {
       await denseSettlement;
@@ -959,6 +1041,7 @@ function _trackSatellite(noradId, { origin = 'programmatic' } = {}) {
   if (!point || !sat) return;
 
   _trackedNorad = noradId;
+  getSatelliteTime(_viewer).select({ owner: 'satellites', id: String(noradId), name: sat.name.trim(), getRecord: () => _selectedOrbitRecord(noradId), onRelease: () => _clearTracking(false, { origin: 'user' }) });
   _trackedFrameNumber = -1;
   _trackedFrameGeo = null;
   _syncIssOverlay();
@@ -1033,7 +1116,7 @@ function _propagateAll() {
   let updated = 0;
 
   for (const [noradId, sat] of _catalog) {
-    if (sat.group === 'dense') continue;
+    if (isExtendedGroup(sat.group)) continue;
     const pos = propagatePosition(sat.satrec, now);
     if (!pos) continue;
 
@@ -1088,44 +1171,54 @@ async function _loadDenseCatalog({ signal = null } = {}) {
     ? AbortSignal.any([signal, resourceController.signal])
     : resourceController.signal;
   const token = ++_denseLoadToken;
+  const mode = _params.catalog;
+  const isSpaceX = mode === 'spacex';
   _denseStatus = 'loading';
   _denseError = null;
   _notifyRowControls();
   try {
     loadSignal.throwIfAborted();
-    const res = await fetch(`/api/celestrak/${DENSE_GROUP_PATH}`, { signal: loadSignal });
+    const res = await fetch(isSpaceX ? '/api/space/spacex' : `/api/celestrak/${DENSE_GROUP_PATH}`, { signal: loadSignal });
     if (!res.ok) {
       console.warn(`[Data:Satellites] Dense group '${DENSE_GROUP_PATH}' fetch failed (${res.status})`);
       _denseLoadFailed(token, `feed unavailable (${res.status})`);
       return { status: 'source-unavailable', reason: `feed unavailable (${res.status})` };
     }
-    const text = await res.text();
+    const payload = isSpaceX ? await res.json() : null;
+    const text = isSpaceX ? null : await res.text();
     loadSignal.throwIfAborted();
-    if (token !== _denseLoadToken || _params.catalog !== 'dense') {
+    if (token !== _denseLoadToken || _params.catalog !== mode) {
       return { status: 'superseded', reason: 'dense-load-superseded' };
     }
 
-    const entries = parseTLE(text);
-    const style = POINT_STYLES.dense;
+    const entries = isSpaceX ? payload.satellites : parseTLE(text);
+    _captureOrbitFeed('extended', res, payload);
+    if (!Array.isArray(entries)) throw new Error('Invalid SpaceX catalog');
+    if (isSpaceX) {
+      _spaceXIds = new Set(entries.map(e => Number(e.NORAD_CAT_ID)));
+      const { satellites, ...summary } = payload;
+      _spaceXSummary = summary;
+    }
+    const style = isSpaceX ? POINT_STYLES.spacex : POINT_STYLES.dense;
     const now = new Date();
     let added = 0;
 
     for (let start = 0; start < entries.length; start += DENSE_CREATE_CHUNK) {
       loadSignal.throwIfAborted();
-      if (token !== _denseLoadToken || _params.catalog !== 'dense' || !_pointCollection) {
+      if (token !== _denseLoadToken || _params.catalog !== mode || !_pointCollection) {
         return { status: 'superseded', reason: 'dense-load-superseded' };
       }
       const end = Math.min(start + DENSE_CREATE_CHUNK, entries.length);
       for (let i = start; i < end; i++) {
         const entry = entries[i];
-        const satrec = twoline2satrec(entry.line1, entry.line2);
+        const satrec = isSpaceX && !entry.line1 ? json2satrec(entry) : twoline2satrec(entry.line1, entry.line2);
         if (!satrec || satrec.error !== 0) continue;
         const noradId = Number(satrec.satnum);
         if (_catalog.has(noradId)) continue; // core catalog keeps priority
         const pos = propagatePosition(satrec, now);
         if (!pos) continue;
 
-        _catalog.set(noradId, { name: entry.name, satrec, group: 'dense' });
+        _catalog.set(noradId, { name: isSpaceX ? entry.OBJECT_NAME : entry.name, satrec, group: isSpaceX ? 'spacex' : 'dense' });
         const point = _pointCollection.add({
           position: Cesium.Cartesian3.fromDegrees(pos.longitude, pos.latitude, pos.altitude),
           pixelSize: style.pixelSize,
@@ -1134,6 +1227,7 @@ async function _loadDenseCatalog({ signal = null } = {}) {
           outlineWidth: style.outlineWidth,
           scaleByDistance: new Cesium.NearFarScalar(1e6, 1.5, 2e7, 0.6),
           id: noradId,
+          show: _matchesConstellation(noradId),
         });
         _points.set(noradId, point);
         _denseIds.push(noradId);
@@ -1148,7 +1242,7 @@ async function _loadDenseCatalog({ signal = null } = {}) {
     // an HTML error page the proxy passed through, or a feed of TLEs the core
     // catalog already owns. Treating it as success is the same lie as treating
     // a 502 as success, just through a different door.
-    if (added === 0) {
+    if (added === 0 && !(isSpaceX && [..._points.keys()].some(id => _spaceXIds.has(id)))) {
       console.warn(`[Data:Satellites] Dense group '${DENSE_GROUP_PATH}' returned no usable satellites`);
       _denseLoadFailed(token, 'feed returned no satellites');
       return { status: 'source-unavailable', reason: 'feed returned no satellites' };
@@ -1157,6 +1251,8 @@ async function _loadDenseCatalog({ signal = null } = {}) {
     _count = _points.size;
     _catalogRevision++;
     _denseStatus = 'ready';
+    _publishOrbitalHealth();
+    _applyConstellationVisibility();
     console.log(`[Data:Satellites] Dense catalog: +${added} ${DENSE_GROUP_PATH} (points only)`);
     // The panel would otherwise keep the pre-load count and legend until the
     // next natural refresh — up to the 5-minute catalog interval.
@@ -1197,7 +1293,7 @@ function _removeDenseCatalog() {
   _denseLoadController?.abort();
   _denseLoadController = null;
   _denseLoadToken++; // cancel any in-flight dense load
-  if (_trackedNorad !== null && _catalog.get(_trackedNorad)?.group === 'dense') {
+  if (_trackedNorad !== null && isExtendedGroup(_catalog.get(_trackedNorad)?.group)) {
     _clearTracking();
   }
   for (const noradId of _denseIds) {
@@ -1208,6 +1304,8 @@ function _removeDenseCatalog() {
   }
   _denseIds = [];
   _denseCursor = 0;
+  _spaceXIds.clear();
+  _spaceXSummary = null;
   _count = _points.size;
   _catalogRevision++;
 }
@@ -1250,6 +1348,12 @@ function _preRenderTick() {
   // Hidden standalone orbit primitives do not need GMST matrix writes while
   // Space Missions draws the selected mission orbit itself.
   if (_params.showOrbits && now - _lastRingRotation >= RING_ROTATION_MS) {
+    // A time jump or long preview also changes the orbit's shape (precession),
+    // not just Earth's rotation. Rebake the selected ring around that epoch.
+    const selectedPath = _orbitPaths.get(_trackedNorad);
+    if (selectedPath?.bakedAt && Math.abs(_satelliteDate(_trackedNorad).getTime() - selectedPath.bakedAt) > 10 * 60_000) {
+      _hideOrbitPath(_trackedNorad); _showOrbitPath(_trackedNorad, Cesium.Color.YELLOW);
+    }
     _updateOrbitPathRotations(new Date(now));
     _lastRingRotation = now;
   }
@@ -1524,6 +1628,8 @@ const satellitesLayer = {
   refreshInterval: 5 * 60 * 1000, // Catalog data refresh; propagation remains preRender-owned.
 
   async init(viewer) {
+    _orbitalFeeds.clear();
+    _orbitalEpochs = [];
     _abortActiveUpdates();
     clearFocusTarget('satellites');
     _viewer = viewer;
@@ -1564,15 +1670,22 @@ const satellitesLayer = {
     // (fleet propagation + tracked per-frame dot + orbit ring GMST rotation)
     _preRenderListener = viewer.scene.preRender.addEventListener(_preRenderTick);
 
+    _timeUnsubscribe?.();
+    _timeUnsubscribe = getSatelliteTime(viewer).subscribe(() => {
+      _trackedFrameNumber = -1; _lastRingRotation = Number.NEGATIVE_INFINITY; _contextRefreshedAtMs = 0;
+      viewer.scene.requestRender();
+    });
+
     console.log('[Data:Satellites] Initialized');
   },
 
   enable(viewer) {
+    activateOrbitalStatus('satellites', true);
     _enabled = true;
     holdContinuousRender('satellites'); // per-frame animator (perf wave 2)
     if (_pointCollection) _pointCollection.show = satelliteVisualsVisible(_enabled, _params.showPoints);
     // Orbit ring primitives + persistent ISS host label — show them
-    for (const path of _orbitPaths.values()) path.primitive.show = satelliteVisualsVisible(_enabled, _params.showOrbits);
+    _applyConstellationVisibility();
     _syncIssOverlay();
     // Re-attach input handlers and preRender propagation
     _installClickHandler(viewer);
@@ -1589,6 +1702,7 @@ const satellitesLayer = {
   },
 
   disable(viewer) {
+    activateOrbitalStatus('satellites', false);
     _abortActiveUpdates();
     _cancelPendingTrackingRestore();
     _enabled = false;
@@ -1635,6 +1749,7 @@ const satellitesLayer = {
           const res = await fetch(`/api/celestrak/${groupDef.path}`, { signal: updateSignal });
           if (!res.ok) return { ...groupDef, entries: [], ok: false };
           const entries = parseTLE(await res.text());
+          _captureOrbitFeed(groupDef.path, res);
           updateSignal.throwIfAborted();
           return { ...groupDef, entries, ok: entries.length > 0 };
         } catch (error) {
@@ -1656,6 +1771,7 @@ const satellitesLayer = {
       // screen and surface the outage instead — do NOT stamp _lastUpdate.
       if (results.every(r => !r.ok)) {
         _lastError = 'CelesTrak unreachable';
+        _publishOrbitalHealth();
         console.warn('[Data:Satellites] All CelesTrak groups failed — keeping existing catalog, surfacing outage');
         // Re-apply dense mode is skipped (no fresh core catalog); tracking untouched.
         return;
@@ -1743,8 +1859,10 @@ const satellitesLayer = {
       }
 
       _count = _points.size;
+      _applyConstellationVisibility();
       _catalogRevision++;
       _lastUpdate = Date.now();
+      _publishOrbitalHealth();
       _lastPropagation = Date.now();
       _lastTrackingRefreshOutcome = {
         epoch: trackingRefreshEpoch,
@@ -1755,7 +1873,7 @@ const satellitesLayer = {
 
       // Re-apply dense mode after a full catalog rebuild (fire-and-forget —
       // _loadDenseCatalog handles its own errors and token invalidation).
-      _denseLoadPromise = _params.catalog === 'dense'
+      _denseLoadPromise = isExtendedCatalog(_params.catalog)
         ? _loadDenseCatalog({ signal: updateSignal })
         : Promise.resolve({ status: 'not-requested' });
       // The catalog the published voice subject was resolved against is gone.
@@ -1776,6 +1894,7 @@ const satellitesLayer = {
   },
 
   destroy(viewer) {
+    _timeUnsubscribe?.(); _timeUnsubscribe = null;
     _abortActiveUpdates();
     releaseContinuousRender('satellites'); // direct-destroy path (perf wave 2 fix)
     _enabled = false;
@@ -1844,7 +1963,8 @@ const satellitesLayer = {
     const result = [];
     let idx = 0;
     for (const [noradId, point] of _points) {
-      if (_denseIds.length > 0 && _catalog.get(noradId)?.group === 'dense') continue;
+      if (!_matchesConstellation(noradId)) continue;
+      if (_denseIds.length > 0 && isExtendedGroup(_catalog.get(noradId)?.group)) continue;
       const shouldTake = ((idx - start) % stride) === 0;
       idx++;
       if (!shouldTake) continue;
@@ -1929,9 +2049,10 @@ const satellitesLayer = {
 
     for (const [noradId, point] of _points) {
       if (result.length >= cap) break;
+      if (!_matchesConstellation(noradId)) continue;
       if (!point.position) continue;
       // Dense extras are points-only — keep voice/framing lists to the core catalog.
-      if (_denseIds.length > 0 && _catalog.get(noradId)?.group === 'dense') continue;
+      if (_denseIds.length > 0 && isExtendedGroup(_catalog.get(noradId)?.group)) continue;
       const carto = Cesium.Cartographic.fromCartesian(point.position);
       if (!carto) continue;
       const sat = _catalog.get(noradId);
@@ -1956,6 +2077,12 @@ const satellitesLayer = {
   trackById(noradId, { origin = 'programmatic' } = {}) {
     const id = Number(noradId);
     if (!Number.isFinite(id) || !_viewer || !_catalog.has(id) || !_points.has(id)) return false;
+    if (!_matchesConstellation(id)) {
+      if (_params.catalog === 'spacex' && !_spaceXIds.has(id)) this.setParams({ catalog: 'core' }, { origin });
+      _params.constellation = 'all';
+      _applyConstellationVisibility();
+      _notifyRowControls();
+    }
     _cancelPendingTrackingRestore();
     _trackSatellite(id, { origin });
     return _trackedNorad === id;
@@ -1990,7 +2117,7 @@ const satellitesLayer = {
       };
     }
 
-    if (_params.catalog === 'dense') {
+    if (isExtendedCatalog(_params.catalog)) {
       const dense = await (_denseLoadPromise || Promise.resolve({ status: 'source-unavailable' }));
       if (signal?.aborted) return { status: 'cancelled', reason: String(signal.reason || 'aborted') };
       if (_lastTrackingRefreshOutcome.epoch !== outcome.epoch) {
@@ -2066,9 +2193,15 @@ const satellitesLayer = {
       _cancelPendingTrackingRestore();
     }
     const catalog = params.catalog;
-    if (catalog !== undefined && catalog !== 'core' && catalog !== 'dense') return false;
+    if (catalog !== undefined && catalog !== 'core' && !isExtendedCatalog(catalog)) return false;
+    if (params.constellation !== undefined && !['all', 'iridium'].includes(params.constellation)) return false;
+    if (params.constellation !== undefined) {
+      _params.constellation = params.constellation;
+      if (_trackedNorad !== null && !_matchesConstellation(_trackedNorad)) _clearTracking(false, { origin });
+    }
     const catalogChanged = satelliteCatalogModeChanged(_params.catalog, catalog);
     if (catalogChanged) {
+      _removeDenseCatalog();
       _params.catalog = catalog;
     }
     if (params.showPoints !== undefined) {
@@ -2077,10 +2210,10 @@ const satellitesLayer = {
     }
     if (params.showOrbits !== undefined) {
       _params.showOrbits = params.showOrbits !== false;
-      for (const path of _orbitPaths.values()) path.primitive.show = satelliteVisualsVisible(_enabled, _params.showOrbits);
+      _applyConstellationVisibility();
       _syncIssOverlay();
     }
-    if (catalogChanged && catalog === 'dense') {
+    if (catalogChanged && isExtendedCatalog(catalog)) {
       _denseLoadPromise = _loadDenseCatalog();
     } else if (catalog === 'core') {
       if (catalogChanged) _removeDenseCatalog();
@@ -2106,13 +2239,29 @@ const satellitesLayer = {
         _applyPendingTrackingRestore();
       }
     }
+    _applyConstellationVisibility();
+    _notifyRowControls();
     return true;
+  },
+
+  getConstellationSummary() {
+    const count = [..._points.keys()].filter(_matchesConstellation).length;
+    const complete = !_lastError && !_lastTrackingRefreshOutcome.failedGroups.includes('iridium-NEXT');
+    return { constellation: _params.constellation || 'all', count, complete, source: 'CelesTrak', scope: 'Available orbital catalog; Iridium NEXT plus any legacy Iridium in the core catalog' };
+  },
+
+  async getLaunchProviderSummary() {
+    const outcome = await _denseLoadPromise;
+    if (_params.catalog !== 'spacex' || outcome?.status !== 'ready' || !_spaceXSummary) return { ok: false, error: _denseError || 'SpaceX catalog request cancelled or unavailable' };
+    const count = [..._points.keys()].filter(_matchesConstellation).length;
+    return { ..._spaceXSummary, ok: count > 0, count, complete: _spaceXSummary.complete && !_spaceXSummary.stale };
   },
 
   /** @returns {{ catalog: string }} Current runtime params. */
   getParams() {
     return {
       catalog: _params.catalog,
+      constellation: _params.constellation || 'all',
       showPoints: _params.showPoints,
       showOrbits: _params.showOrbits,
       selectedSatTrackingId: _trackedNorad,
@@ -2144,7 +2293,8 @@ const satellitesLayer = {
 
     const loading = _denseStatus === 'loading';
     const failed = _denseStatus === 'failed';
-    const active = _params.catalog === 'dense' && _denseStatus === 'ready';
+    const active = isExtendedCatalog(_params.catalog) && _denseStatus === 'ready';
+    const isSpaceX = _params.catalog === 'spacex';
     let title = 'Add the full Starlink broadband shell (thousands of extra points)';
     if (loading) title = 'Loading the Starlink shell…';
     else if (failed) title = `Starlink ${_denseError || 'load failed'} — click to retry`;
@@ -2152,13 +2302,19 @@ const satellitesLayer = {
     return {
       chips: [{
         id: 'catalog',
-        label: loading ? 'DENSE ···' : (failed ? 'DENSE ✕' : 'DENSE'),
+        label: isSpaceX ? (loading ? 'SPACEX ···' : 'SPACEX LAUNCHES') : (loading ? 'DENSE ···' : (failed ? 'DENSE ✕' : 'DENSE')),
         active,
         busy: loading,
         disabled: loading,
         state: loading ? 'loading' : (failed ? 'error' : (active ? 'active' : 'idle')),
-        title,
+        title: isSpaceX ? 'SpaceX-launched active payloads (including customer satellites) — click to restore core catalog' : title,
         params: { catalog: active ? 'core' : 'dense' },
+      }, {
+        id: 'constellation',
+        label: _params.constellation === 'iridium' ? 'IRIDIUM' : 'ALL SATS',
+        active: _params.constellation === 'iridium',
+        title: _params.constellation === 'iridium' ? 'Showing Iridium — click to show all satellite groups' : 'Show only Iridium satellites',
+        params: { constellation: _params.constellation === 'iridium' ? 'all' : 'iridium', ...(isSpaceX ? { catalog: 'core' } : {}) },
       }],
       legend: satelliteClassLegend(_classTally()),
     };
@@ -2175,10 +2331,12 @@ const satellitesLayer = {
   },
 
   getStats() {
+    const freshness = orbitalFreshness(_orbitalHealth());
     return {
-      count: _count,
+      count: _params.constellation === 'iridium' || _params.catalog === 'spacex' ? this.getConstellationSummary().count : _count,
       lastUpdate: _lastUpdate,
-      stale: false,
+      stale: freshness.warning && _count > 0,
+      loadingLabel: freshness.warning ? freshness.label + ' · ' + freshness.details : 'SGP4 predictions · orbital elements refreshed automatically',
       status: _lastError === 'CelesTrak unreachable'
         ? 'unavailable'
         : (_lastError ? 'degraded' : 'nominal'),
@@ -2219,6 +2377,8 @@ function _installClickHandler(viewer) {
     const picked = viewer.scene.pick(click.position);
 
     if (picked) {
+      // Timeline footprint/projection clicks retain the same orbital subject.
+      if (picked.id?.gevSatelliteSelection) return;
       // Clicking tracked entity itself — ignore
       if (picked.id === _trackedEntity) return;
 

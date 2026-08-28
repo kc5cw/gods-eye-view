@@ -7,6 +7,17 @@ qa-shots/
 output/
 .gev-logs/
 .gev-cache/
+.gev-data/
 .DS_Store
 .gstack/
 3d-models/
+.npm/
+.local-notes/
+backups/
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+__pycache__/

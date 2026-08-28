@@ -64,12 +64,13 @@ export const SATELLITE_CLASSES = Object.freeze({
     // ~0.40 against VISUAL's ~0.69 keeps the two separable even when the
     // NVG/FLIR shaders collapse the scene to a single channel.
     color: '#54697f',
-    blurb: 'Broadband constellation shell — shown only in DENSE mode',
+    blurb: 'Communications satellites — Iridium and the dense Starlink shell',
   }),
+  payload: Object.freeze({ label: 'PAYLOAD', color: '#70d9c4', blurb: 'SpaceX-launched payloads; launch provider does not imply ownership or mission type' }),
 });
 
 /** Legend/report order for the classes above. */
-export const SATELLITE_CLASS_ORDER = Object.freeze(['station', 'nav', 'geo', 'visual', 'comms']);
+export const SATELLITE_CLASS_ORDER = Object.freeze(['station', 'nav', 'geo', 'visual', 'comms', 'payload']);
 
 /**
  * CelesTrak group tag → { class, subtype }. Subtype names the specific
@@ -83,7 +84,9 @@ const GROUP_CLASS = Object.freeze({
   glonass: Object.freeze({ klass: 'nav', subtype: 'GLONASS' }),
   galileo: Object.freeze({ klass: 'nav', subtype: 'GALILEO' }),
   geo: Object.freeze({ klass: 'geo', subtype: null }),
+  iridium: Object.freeze({ klass: 'comms', subtype: 'IRIDIUM' }),
   dense: Object.freeze({ klass: 'comms', subtype: 'STARLINK' }),
+  spacex: Object.freeze({ klass: 'payload', subtype: 'SPACEX LAUNCH' }),
 });
 
 /** Unknown groups fall back to the neutral bucket rather than vanishing. */
