@@ -28,6 +28,7 @@ test('normalization excludes secrets, transcripts, selections and unsafe values'
   assert.equal(clean.layers.options.satellites.selectedSatTrackingId, null);
   assert.equal(clean.camera.pitch, 0); assert.equal(clean.ham.footprints.past, '0');
   assert.equal(clean.visual.detection.mode, 'DENSE');
+  assert.equal(normalizeHamSettings({ section: 'psk-reporter' }).section, 'psk-reporter');
   assert.equal(normalizeHamSettings({ passes: { latitude: '99', longitude: 'x', source: 'bad' } }).passes.latitude, '');
 });
 test('other-tab saves merge unrelated profiles but reject stale writes to the same profile', () => {

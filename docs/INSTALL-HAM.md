@@ -45,8 +45,8 @@ app after replacing a boundary dataset.
 npm run dev -- --host localhost --port 4173
 ```
 
-Open `http://localhost:4173`. Choose **Explore manually**, turn on **Ham Radio**,
-then open **Pass planner**. Use a public city for your first test, or enter your
+Open `http://localhost:4173`. Choose **Overhead Satellite Pass** to open the Ham
+pass form directly, or use **PSK Reporter** for the callsign/QTH flow. Use a public city for your first test, or enter your
 station coordinates. Check the full [Ham-first guide](https://kc5cw.github.io/gods-eye-view/#ham-start).
 
 `npm run build` verifies/builds the frontend. **A static `dist` upload is not the

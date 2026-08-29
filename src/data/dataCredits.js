@@ -152,6 +152,11 @@ export const DATA_CREDITS = [
       'Predicted visibility is not guaranteed on-air availability.',
   },
   {
+    key: 'psk-reporter',
+    html: 'Digital-mode reception reports: <a href="https://pskreporter.info/" target="_blank" rel="noopener">PSK Reporter</a>. ' +
+      'Contributed spots and locators may be delayed, coarse, missing or self-reported.',
+  },
+  {
     key: 'reearth-terrain',
     html:
       'Terrain (keyless globe stacks): ' +

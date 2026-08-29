@@ -8,6 +8,20 @@ export function maidenhead(latitude, longitude) {
   const letter = (n, lower = false) => String.fromCharCode((lower ? 97 : 65) + Math.floor(n));
   return letter(x / 20) + letter(y / 10) + Math.floor(x % 20 / 2) + Math.floor(y % 10) + letter(x % 2 * 12, true) + letter(y % 1 * 24, true);
 }
+
+/** Return the geographic centre of a 2/4/6/8/10-character Maidenhead locator. */
+export function maidenheadCenter(locator) {
+  const grid = String(locator || '').trim().toUpperCase();
+  if (!/^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$/.test(grid)) throw new Error('Invalid Maidenhead locator');
+  let longitude = -180 + (grid.charCodeAt(0) - 65) * 20;
+  let latitude = -90 + (grid.charCodeAt(1) - 65) * 10;
+  let width = 20, height = 10;
+  if (grid.length >= 4) { longitude += Number(grid[2]) * 2; latitude += Number(grid[3]); width = 2; height = 1; }
+  if (grid.length >= 6) { longitude += (grid.charCodeAt(4) - 65) / 12; latitude += (grid.charCodeAt(5) - 65) / 24; width = 1 / 12; height = 1 / 24; }
+  if (grid.length >= 8) { longitude += Number(grid[6]) / 120; latitude += Number(grid[7]) / 240; width = 1 / 120; height = 1 / 240; }
+  if (grid.length >= 10) { longitude += (grid.charCodeAt(8) - 65) / 2880; latitude += (grid.charCodeAt(9) - 65) / 5760; width = 1 / 2880; height = 1 / 5760; }
+  return { latitude: latitude + height / 2, longitude: longitude + width / 2, locator: grid };
+}
 function unwrap(ring, reference = ring[0][0]) {
   let last = reference;
   return ring.map(([lon, lat]) => { while (lon - last > 180) lon -= 360; while (lon - last < -180) lon += 360; last = lon; return [lon, lat]; });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { representativePoint, pointInArea, addressCandidates, chooseAddress, maidenhead } from './passObserver.js';
+import { representativePoint, pointInArea, addressCandidates, chooseAddress, maidenhead, maidenheadCenter } from './passObserver.js';
 const polygon = rings => ({ type: 'Polygon', coordinates: rings });
 test('Maidenhead grid uses field, square and subsquare at global boundaries', () => {
   assert.equal(maidenhead(0, 0), 'JJ00aa');
@@ -9,6 +9,14 @@ test('Maidenhead grid uses field, square and subsquare at global boundaries', ()
   assert.match(maidenhead(90, 180), /^[A-R]{2}[0-9]{2}[a-x]{2}$/);
   assert.equal(maidenhead(0, -180), maidenhead(0, 180));
   assert.throws(() => maidenhead(91, 0));
+});
+test('Maidenhead fields and subsquares resolve to their geographic centres', () => {
+  assert.deepEqual(maidenheadCenter('DM79'), { latitude: 39.5, longitude: -105, locator: 'DM79' });
+  const denver = maidenheadCenter('DM79mr');
+  assert.ok(Math.abs(denver.latitude - 39.7291666667) < 1e-8);
+  assert.ok(Math.abs(denver.longitude - -104.9583333333) < 1e-8);
+  assert.match(String(maidenheadCenter('EN31GQ67BP').latitude), /^41\./);
+  assert.throws(() => maidenheadCenter('ZZ99'));
 });
 test('interior station point avoids holes, concave notches, islands and dateline errors', () => {
   const geometries = [

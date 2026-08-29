@@ -9,7 +9,7 @@
 <body>
 <a class="skip" href="#ham-start">Skip to the Ham Radio quick start</a>
 <header class="masthead">
-  <a class="brand" href="#top"><img src="ham-logo.svg" alt="" width="54" height="40"><span>GOD'S EYE <em>VIEW</em><small>HAM RADIO v<!-- HAM_VERSION -->0.2.0<!-- /HAM_VERSION --></small></span></a>
+  <a class="brand" href="#top"><img src="ham-logo.svg" alt="" width="54" height="40"><span>GOD'S EYE <em>VIEW</em><small>HAM RADIO v<!-- HAM_VERSION -->0.3.0<!-- /HAM_VERSION --></small></span></a>
   <nav aria-label="Project links"><a href="https://github.com/kc5cw/gods-eye-view">Source on GitHub ↗</a><a class="button small" href="https://github.com/kc5cw/gods-eye-view/archive/refs/heads/ham-radio.zip">Download edition</a></nav>
 </header>
 <div class="layout" id="top">
@@ -30,12 +30,15 @@
   <h2 id="ham-title">Get your first ham satellite pass</h2>
   <p>You need a running app URL from your host, or a <a href="#install">local installation</a>. A microphone, LLM and callsign profile are optional for the first look.</p>
   <ol class="steps">
-    <li><h3>Open the app and choose Explore manually</h3><p>On the first-launch card, choose <strong>EXPLORE MANUALLY</strong>. Locate <strong>DATA LAYERS</strong> on the left. Expand it with <strong>+</strong> if it is collapsed.</p></li>
+    <li><h3>Choose Overhead Satellite Pass</h3><p>The three Ham-edition choices are first: <strong>HAM RADIO</strong>, <strong>OVERHEAD SATELLITE PASS</strong> and <strong>PSK REPORTER</strong>. Choose <strong>OVERHEAD SATELLITE PASS</strong> to open the pass form directly. These cards use the same controls available later under <strong>DATA LAYERS → Ham Radio</strong>.</p></li>
     <li><h3>Turn Ham Radio ON</h3><p>Click the state button beside <strong>Ham Radio</strong>. Its three shortcuts are <strong>Pass planner</strong>, <strong>Footprints</strong> and <strong>Grey line</strong>. This is separate from the broadcast <em>Radio</em> layer.</p></li>
     <li><h3>Set your station</h3><p>Open <strong>Pass planner</strong>. Choose <strong>Address or place</strong> and enter a city, such as <code>Denver, Colorado, USA</code>, for practice. For your station, use a precise address or <strong>Exact coordinates</strong>. If several places match, select one and press Predict again.</p><p class="note">Optional height is metres above the WGS84 ellipsoid, not antenna height above ground. Leave it blank for a terrain estimate. A city-only search predicts for the chosen city point—not your home.</p></li>
     <li><h3>Choose a useful starting filter</h3><p>Start with <strong>FM voice</strong>, <strong>10° minimum elevation</strong>, and a <strong>7-day</strong> window. Leave the satellite filter at <code>all</code> or try <code>SO-50</code>. For SSB/CW transponders, choose <strong>Linear SSB / CW</strong> instead.</p></li>
     <li><h3>Predict, open a pass, and listen first</h3><p>Click <strong>Predict next 10 passes</strong>. Expand a result for times, sky path, antenna pointing and radio details. Check its operating notes and the current <a href="https://www.amsat.org/status/">AMSAT reports</a> before relying on it.</p></li>
   </ol>
+  <h3>Or start with PSK Reporter</h3>
+  <p>Choose <strong>PSK REPORTER</strong> on the first-launch card. A second popup asks for either a callsign or QTH. A callsign search maps recently reported endpoints associated with that station. A QTH can be a city/place or Maidenhead grid; the app resolves it to a 4-character Maidenhead field and maps recent reported endpoints pertinent to that field.</p>
+  <p class="note">PSK Reporter spots are contributed observations—not verified contacts, station identities or exact locations. Locators can be coarse, missing, delayed or self-reported. The app requests up to six hours of reports and respects the provider's five-minute retrieval guidance. Submitting a callsign/grid contacts PSK Reporter; place-name QTH lookup also contacts Photon/OpenStreetMap.</p>
   <aside class="callout caution"><strong>A prediction is not a promise of a contact.</strong><p>A satellite can be geometrically in range while its transponder is off, in another mode, in eclipse, or unusable with your equipment. Verify operator instructions and your licence privileges before transmitting. No result is a recommendation to transmit blindly.</p></aside>
   <p class="next">Next: <a href="#profiles">save your setup under a callsign →</a></p>
 </section>
@@ -83,7 +86,7 @@
 </section>
 
 <section id="grey-line"><div class="chapter"><span>05 / DAY MEETS NIGHT</span></div><h2>A readable, moving grey line</h2>
-  <p>Grey line is on by default when Ham Radio is enabled. Open <strong>Grey line</strong> to toggle it, change night-side visibility, or jump to the dawn/dusk side of Earth. Balanced visibility keeps the night side at 68% imagery brightness; brighter and higher-contrast choices are available.</p>
+  <p>Grey line is on by default when Ham Radio is enabled. Choosing <strong>HAM RADIO</strong> from the first-launch card opens this view directly. Open <strong>Grey line</strong> to toggle it, change night-side visibility, or jump to the dawn/dusk side of Earth. Balanced visibility keeps the night side at 68% imagery brightness; brighter and higher-contrast choices are available.</p>
   <div class="twilight"><span>DAY</span><span>CIVIL</span><span>NAUTICAL</span><span>ASTRONOMICAL</span><span>NIGHT</span></div>
   <p>The twilight bands correspond to solar altitude thresholds at 0°, −6°, −12° and −18°. Brightness is deliberately lifted so you can still see terrain. The solar boundary follows real UTC, or the selected satellite's preview time.</p>
   <p class="note">Grey-line propagation is mainly an HF planning aid—not a satellite pass predictor or a signal-strength guarantee. Terrain, weather and atmospheric conditions affect actual sunrise/sunset and propagation.</p>
@@ -142,7 +145,7 @@ npm run dev -- --host localhost --port 4173</code></pre>
 
 <section id="help"><div class="chapter"><span>11 / GET UNSTUCK</span></div><h2>Common fixes</h2>
   <details><summary>“GOOGLE_MAPS_API_KEY not found” or the globe will not load</summary><p>The host must set its own key in <code>.env</code> or the server environment, enable Map Tiles API, check restrictions/quotas, and restart the server. A GitHub Pages URL is the guide, not the app. Do not paste keys into an issue or browser chat.</p></details>
-  <details><summary>I cannot find the Ham controls</summary><p>Expand DATA LAYERS on the left and turn Ham Radio ON. Use its Pass planner, Footprints and Grey line shortcuts. The broadcast Radio layer is a different feature.</p></details>
+  <details><summary>I cannot find the Ham controls</summary><p>Expand DATA LAYERS on the left and turn Ham Radio ON. Use its Pass planner, Footprints, Grey line and PSK Reporter shortcuts. The broadcast Radio layer is a different feature.</p></details>
   <details><summary>No passes, or the data is old/offline</summary><p>Verify the station, search window and filters. Open orbital freshness details and source links. Some feeds reject repeated requests; respect retry/backoff instead of repeatedly clearing caches. Stale age is based on element epoch. Dismissal hides the top banner only, not the underlying issue.</p></details>
   <details><summary>Clock changes but other feeds do not move</summary><p>That is intentional: the selected satellite/Ham footprints and grey line follow the preview. Other general satellites and live feeds stay on real time. Click Live / now to return to current UTC.</p></details>
   <details><summary>The mic meter moves, but there is no reply</summary><p>Check trusted HTTPS, microphone permission and the transcription caption. Test speaker output and tab mute. Release push-to-talk and wait. The host should verify STT, LLM tool support, TTS and the Realtime-compatible speech service separately; Ollama alone is not the whole voice stack.</p></details>

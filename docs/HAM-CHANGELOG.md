@@ -1,5 +1,17 @@
 # Ham Radio edition changelog
 
+## 0.3.0 — 2026-08-28
+
+- Puts Ham Radio, Overhead Satellite Pass and PSK Reporter at the top of the
+  first-view chooser, using the existing card format before the standard list.
+- Adds a second accessible PSK Reporter popup for callsign or QTH/grid input.
+- Maps recent contributed TX/RX endpoints and geodesic report paths, with an
+  in-panel report summary and a reusable Ham Radio panel section.
+- Uses the official PSK Reporter retrieval API through a bounded, coalesced,
+  five-minute cache and labels stale/fallible reception-report data honestly.
+- Adds Maidenhead locator-centre conversion, first-run/query regressions and a
+  PSK Reporter operating/privacy guide.
+
 ## 0.2.0 — 2026-08-28
 
 First public Ham Radio edition, based on God's Eye View and integrating upstream

@@ -846,6 +846,21 @@
          public → the data is real. Tile subcopy stays purely functional. -->
     <p id="first-run-description">It feels like a forbidden cockpit—then you realize the sources are public and the data is real.</p>
     <div class="first-run-choices">
+      <button type="button" data-first-run-choice="ham-radio">
+        <span class="material-symbols-outlined" aria-hidden="true">cell_tower</span>
+        <span><strong>HAM RADIO</strong><small>Grey line, radio planning and operating tools</small></span>
+        <span class="material-symbols-outlined first-run-arrow" aria-hidden="true">arrow_forward</span>
+      </button>
+      <button type="button" data-first-run-choice="overhead-pass">
+        <span class="material-symbols-outlined" aria-hidden="true">satellite_alt</span>
+        <span><strong>OVERHEAD SATELLITE PASS</strong><small>Next passes, pointing, frequencies and modes</small></span>
+        <span class="material-symbols-outlined first-run-arrow" aria-hidden="true">arrow_forward</span>
+      </button>
+      <button type="button" data-first-run-choice="psk-reporter">
+        <span class="material-symbols-outlined" aria-hidden="true">conversion_path</span>
+        <span><strong>PSK REPORTER</strong><small>Recent reported endpoints by callsign or QTH</small></span>
+        <span class="material-symbols-outlined first-run-arrow" aria-hidden="true">arrow_forward</span>
+      </button>
       <button type="button" data-first-run-choice="contacts">
         <span class="material-symbols-outlined" aria-hidden="true">radar</span>
         <span><strong>LIVE CONTACTS</strong><small>Aircraft, vessels and nearby intelligence</small></span>
@@ -881,6 +896,29 @@
     <!-- Kept out of the footer row: it swaps to mission progress and errors, and
          a live region that also holds layout makes the row jump as it speaks. -->
     <p class="first-run-note" data-first-run-status role="status" aria-live="polite">Tip: the GEV MIC button in the dock lets you talk to the map.</p>
+  </aside>
+
+  <aside id="first-run-psk-prompt" role="dialog" aria-modal="true" aria-labelledby="first-run-psk-title" hidden>
+    <div class="first-run-scanline" aria-hidden="true"></div>
+    <header class="first-run-header"><span class="first-run-kicker">PSK REPORTER · AREA OF INTEREST</span></header>
+    <h2 id="first-run-psk-title">Which reports should I map?</h2>
+    <p>Search recent contributed endpoints connected to a callsign, or endpoints reported in the Maidenhead field around a QTH.</p>
+    <form class="first-run-psk-form">
+      <label>Search by
+        <select data-psk-query-kind>
+          <option value="callsign">Callsign</option>
+          <option value="qth">QTH or grid</option>
+        </select>
+      </label>
+      <label><span data-psk-query-label>Amateur-radio callsign</span>
+        <input data-psk-query-value required minlength="2" maxlength="180" autocomplete="off" placeholder="KC5CW" />
+      </label>
+      <p class="first-run-psk-privacy">Your submitted callsign or 4-character Maidenhead field is sent to PSK Reporter. A place-name QTH is first geocoded with Photon/OpenStreetMap.</p>
+      <div class="first-run-psk-actions">
+        <button type="button" data-psk-query-cancel>Back</button>
+        <button type="submit">SHOW ENDPOINTS</button>
+      </div>
+    </form>
   </aside>
 
   <!-- Intelligence HUD Overlay -->

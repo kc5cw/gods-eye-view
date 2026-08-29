@@ -46,6 +46,7 @@ import { createRequire } from 'node:module';
 import { defineConfig, loadEnv } from 'vite';
 import { spaceDataPlugin } from './server/spaceData.js';
 import { geographyDataPlugin } from './server/geographyData.js';
+import { pskReporterDataPlugin } from './server/pskReporterData.js';
 import { localModelOptions, resolveLocalModel, compactLocalTools } from './src/voice/localModels.js';
 import cesium from 'vite-plugin-cesium';
 import { normalizeRadioCountryInput } from './src/data/radioCountry.js';
@@ -7378,6 +7379,7 @@ export default defineConfig(({ mode }) => {
       celestrakProxy(),
       spaceDataPlugin(),
       geographyDataPlugin(),
+      pskReporterDataPlugin(),
       tomtomProxy(),
       firmsProxy(),
       rocketLaunchesProxy(),

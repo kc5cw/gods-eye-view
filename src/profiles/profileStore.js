@@ -14,7 +14,7 @@ const numericText = (value, min, max) => value !== '' && value != null && Number
 export function normalizeHamSettings(input = {}) {
   const p = input.passes || {}, f = input.footprints || {};
   return {
-    section: choice(input.section, ['passes', 'footprints', 'grey-line'], 'passes'),
+    section: choice(input.section, ['passes', 'footprints', 'grey-line', 'psk-reporter'], 'passes'),
     passes: {
       source: choice(p.source, ['address', 'coordinates', 'outline'], 'address'),
       address: text(p.address), latitude: numericText(p.latitude, -90, 90), longitude: numericText(p.longitude, -180, 180), height: numericText(p.height, -500, 9000),

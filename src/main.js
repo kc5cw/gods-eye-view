@@ -35,6 +35,7 @@ import { installScopeMask } from './scopeMask.js';
 import { initFirstRunExperience } from './firstRunExperience.js';
 import { installRenderRecovery } from './renderRecovery.js';
 import { installSatelliteTimeline } from './space/satelliteTimeline.js';
+import { getHamRadioPanel } from './space/hamRadioPanel.js';
 import { installEditionBranding } from './edition.js';
 import { prepareProfileBoot, installCallsignProfiles } from './profiles/callsignProfiles.js';
 
@@ -291,7 +292,16 @@ async function init() {
         // dataManager is passed explicitly: the globe missions enable bundled
         // keyless layers through it, and reaching for styleManager._dataManager
         // would make a private field part of this feature's contract.
-        initFirstRunExperience({ styleManager, dataManager });
+        const hamPanel = getHamRadioPanel(viewer);
+        initFirstRunExperience({
+          styleManager,
+          dataManager,
+          openHamRadioSection: (section) => hamPanel.open(section),
+          searchPskReporter: (input) => hamPanel.searchPskReporter(input).then((result) => {
+            hamPanel.showPskReporterResult(result);
+            return result;
+          }),
+        });
       };
       loadingScreen.addEventListener('transitionend', revealFirstRun, { once: true });
       setTimeout(revealFirstRun, 900);

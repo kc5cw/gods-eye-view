@@ -6,8 +6,9 @@ import { renderOrbitalStatus, watchOrbitalStatus } from './orbitalStatus.js';
 import { getGreyLine } from './greyLine.js';
 import { NIGHT_VISIBILITY } from './greyLineMath.js';
 import { normalizeHamSettings } from '../profiles/profileStore.js';
+import { getPskReporterView } from './pskReporter.js';
 
-const SECTIONS = ['passes', 'footprints', 'grey-line'];
+const SECTIONS = ['passes', 'footprints', 'grey-line', 'psk-reporter'];
 
 const panels = new WeakMap();
 export function getHamRadioPanel(viewer) {
@@ -24,7 +25,7 @@ function link(text, url) {
 class HamRadioPanel {
   constructor(viewer) {
     this.viewer = viewer; this.enabled = false; this.section = 'passes';
-    this.messages = { passes: 'Choose a station to predict the next 10 passes.', footprints: 'Choose a satellite to show its ground track and moving footprint.', 'grey-line': 'Live solar twilight · readable night-side terrain.' };
+    this.messages = { passes: 'Choose a station to predict the next 10 passes.', footprints: 'Choose a satellite to show its ground track and moving footprint.', 'grey-line': 'Live solar twilight · readable night-side terrain.', 'psk-reporter': 'Find recent contributed reception-report endpoints by callsign or QTH.' };
   }
   install(runner, { setHamOptions } = {}) {
     this.runner = runner;
@@ -36,7 +37,7 @@ class HamRadioPanel {
     const header = node('header'); header.append(node('h2', 'HAM RADIO'));
     const close = node('button', 'Close'); close.type = 'button'; close.onclick = () => this.close(true);
     header.append(close); panel.append(header);
-    panel.append(node('p', 'Pass predictions, radio setup, ground tracks and solar grey line.', 'space-explorer-credit'));
+    panel.append(node('p', 'Pass predictions, radio setup, ground tracks, solar grey line and PSK Reporter endpoints.', 'space-explorer-credit'));
     const freshness = node('details', '', 'orbit-freshness');
     freshness.setAttribute('aria-label', 'Ham orbital data freshness');
     panel.append(freshness);
@@ -51,7 +52,7 @@ class HamRadioPanel {
     };
     const nav = node('nav', '', 'space-explorer-controls'); nav.setAttribute('aria-label', 'Ham Radio sections');
     this.tabs = {};
-    for (const [id, label] of [['passes', 'Pass planner & radio'], ['footprints', 'Ground tracks & footprints'], ['grey-line', 'Grey line & twilight']]) {
+    for (const [id, label] of [['passes', 'Pass planner & radio'], ['footprints', 'Ground tracks & footprints'], ['grey-line', 'Grey line & twilight'], ['psk-reporter', 'PSK Reporter']]) {
       const button = node('button', label); button.type = 'button';
       button.setAttribute('aria-controls', 'ham-radio-' + id);
       button.onclick = () => this.open(id);
@@ -63,7 +64,7 @@ class HamRadioPanel {
     panel.append(nav, this.status);
     for (const id of SECTIONS) {
       const section = node('div'); section.id = 'ham-radio-' + id;
-      section.append(id === 'passes' ? makeHamPassForm(this) : id === 'footprints' ? this.makeCoverageForm() : this.makeGreyLineControls());
+      section.append(id === 'passes' ? makeHamPassForm(this) : id === 'footprints' ? this.makeCoverageForm() : id === 'grey-line' ? this.makeGreyLineControls() : this.makePskReporterForm());
       const content = node('div', '', 'space-explorer-content');
       this.sections[id] = section; this.contents[id] = content;
       if (id === 'footprints') {
@@ -108,8 +109,8 @@ class HamRadioPanel {
     this.panel.scrollTop = 0;
     this.content = this.contents[this.section];
     for (const id of SECTIONS) {
-      this.sections[id].hidden = id !== this.section;
-      this.tabs[id].setAttribute('aria-pressed', String(id === this.section));
+      if (this.sections[id]) this.sections[id].hidden = id !== this.section;
+      this.tabs[id]?.setAttribute?.('aria-pressed', String(id === this.section));
     }
     if (this.section === 'grey-line') { getGreyLine(this.viewer).update(); this.renderGreyLine(); }
   }
@@ -178,6 +179,63 @@ class HamRadioPanel {
     brightness.value = overlay.options.nightVisibility;
     const sun = overlay.sun;
     readout.textContent = `${overlay.options.greyLine ? (overlay.clock.mode === 'live' ? 'LIVE' : 'TIME PREVIEW') : 'OVERLAY OFF'} · ${new Date(sun.at).toISOString().replace('T', ' ').slice(0, 19)} UTC\nSubsolar point: ${Math.abs(sun.latitude).toFixed(2)}°${sun.latitude >= 0 ? 'N' : 'S'}, ${Math.abs(sun.longitude).toFixed(2)}°${sun.longitude >= 0 ? 'E' : 'W'}\nNight-side brightness: ${Math.round(NIGHT_VISIBILITY[overlay.options.nightVisibility] * 100)}% of original imagery`;
+  }
+  makePskReporterForm() {
+    const form = node('form', '', 'space-explorer-form psk-reporter-form');
+    form.append(node('h3', 'PSK Reporter · recent endpoints'));
+    const kindLabel = node('label', 'Look up by ');
+    const kind = node('select'); kind.setAttribute('aria-label', 'PSK Reporter lookup type');
+    for (const [value, text] of [['callsign', 'Callsign'], ['qth', 'QTH or Maidenhead grid']]) { const option = node('option', text); option.value = value; kind.append(option); }
+    kindLabel.append(kind);
+    const queryLabel = node('label', 'Callsign ');
+    const query = node('input'); query.required = true; query.maxLength = 180; query.placeholder = 'KC5CW'; query.setAttribute('aria-label', 'PSK Reporter callsign or QTH');
+    queryLabel.append(query);
+    kind.onchange = () => { const qth = kind.value === 'qth'; queryLabel.firstChild.textContent = qth ? 'QTH or grid ' : 'Callsign '; query.placeholder = qth ? 'Denver, CO or DM79' : 'KC5CW'; };
+    const actions = node('div', '', 'space-explorer-controls');
+    const search = node('button', 'Show reported endpoints'); search.type = 'submit';
+    const clear = node('button', 'Clear PSK reports'); clear.type = 'button';
+    clear.onclick = () => { getPskReporterView(this.viewer).clear(); this.content.replaceChildren(); this.status.textContent = 'PSK Reporter endpoints cleared.'; };
+    actions.append(search, clear);
+    form.append(kindLabel, queryLabel, actions,
+      node('p', 'QTH lookup uses Photon/OpenStreetMap to choose a representative point, then requests the surrounding 4-character Maidenhead field. Callsign and grid are sent to PSK Reporter only when you submit.', 'space-explorer-credit'));
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      search.disabled = true;
+      this.status.textContent = 'Loading recent PSK Reporter reception reports…';
+      try {
+        const result = await this.searchPskReporter({ kind: kind.value, query: query.value });
+        this.showPskReporterResult(result);
+      } catch (error) { this.status.textContent = error.message; }
+      finally { search.disabled = false; }
+    };
+    return form;
+  }
+  async searchPskReporter(input) {
+    return getPskReporterView(this.viewer).search(input);
+  }
+  showPskReporterResult(result) {
+    this.open('psk-reporter');
+    const newest = result.reports.reduce((value, report) => Math.max(value, Number(report.flowStartSeconds) || 0), 0);
+    this.status.textContent = `${result.reports.length} recent reports · ${result.endpoints.length} mapped endpoints · ${result.resolved.label} (${result.resolved.apiQuery})`;
+    const summary = node('div', '', 'psk-reporter-summary');
+    summary.append(
+      node('h3', `PSK Reporter · ${result.resolved.label}`),
+      node('p', `${result.paths.length} mapped signal paths from ${result.reports.length} contributed reports in the last ${result.windowHours} hours.`),
+      node('p', newest ? `Newest returned spot: ${new Date(newest * 1000).toISOString().replace('T', ' ').slice(0, 19)} UTC` : 'No locatable spots were returned for this query.', 'space-explorer-credit'),
+      node('p', result.notice, 'space-explorer-warning'),
+      link('PSK Reporter source ↗', result.sourceUrl),
+      link('Retrieval API notes ↗', result.apiDocumentation),
+    );
+    const latest = [...result.reports].sort((a, b) => (b.flowStartSeconds || 0) - (a.flowStartSeconds || 0)).slice(0, 20);
+    if (latest.length) {
+      const list = node('ol', '', 'psk-reporter-report-list');
+      for (const report of latest) {
+        const when = report.flowStartSeconds ? new Date(report.flowStartSeconds * 1000).toISOString().slice(11, 19) + 'Z' : 'time unknown';
+        list.append(node('li', `${report.senderCallsign || '?'} ${report.senderLocator || '—'} → ${report.receiverCallsign || '?'} ${report.receiverLocator || '—'} · ${report.mode || 'mode ?'} · ${report.frequency ? (report.frequency / 1e6).toFixed(6) + ' MHz' : 'freq ?'} · ${when}`));
+      }
+      summary.append(list);
+    }
+    this.content.replaceChildren(summary);
   }
   makeCoverageForm() {
     const form = node('form', '', 'space-explorer-form'); form.append(node('h3', 'Satellite ground tracks & footprints'));

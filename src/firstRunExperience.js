@@ -87,6 +87,21 @@ export function environmentalLabel(choice = ENVIRONMENTAL_LABEL_CHOICE) {
 
 /** @type {Readonly<Record<string, object>>} */
 export const FIRST_RUN_MISSIONS = Object.freeze({
+  'ham-radio': Object.freeze({
+    kind: 'ham',
+    section: 'grey-line',
+    busyText: 'Opening Ham Radio…',
+  }),
+  'overhead-pass': Object.freeze({
+    kind: 'ham',
+    section: 'passes',
+    busyText: 'Opening overhead pass planning…',
+  }),
+  'psk-reporter': Object.freeze({
+    kind: 'psk-reporter',
+    section: 'psk-reporter',
+    busyText: 'Preparing PSK Reporter…',
+  }),
   contacts: Object.freeze({
     kind: 'context',
     contextMode: 'contacts',
@@ -249,15 +264,33 @@ export function rememberFirstRunSessionDismissed(sessionStorageRef) {
  * @param {(mode: string) => Promise<object>} deps.setContextMode
  * @param {(layerId: string) => Promise<boolean>} deps.setLayerEnabled
  * @param {() => Promise<any>} deps.flyToGlobe
+ * @param {(section: string) => void} [deps.openHamRadioSection]
+ * @param {() => Promise<{kind:string,query:string}|null>} [deps.requestPskReporterQuery]
+ * @param {(input: {kind:string,query:string}) => Promise<object>} [deps.searchPskReporter]
  * @returns {Promise<{ok: boolean, choice: string, result?: object, failedLayerIds?: string[]}>}
  */
-export async function runFirstRunChoice(choice, { setContextMode, setLayerEnabled, flyToGlobe }) {
+export async function runFirstRunChoice(choice, { setContextMode, setLayerEnabled, flyToGlobe, openHamRadioSection, requestPskReporterQuery, searchPskReporter }) {
   const mission = FIRST_RUN_MISSIONS[choice];
   if (!mission) return { ok: false, choice };
   if (mission.kind === 'none') return { ok: true, choice };
   if (mission.kind === 'context') {
     const result = await setContextMode(mission.contextMode);
     return { ok: Boolean(result?.ok), choice, result };
+  }
+  if (mission.kind === 'ham') {
+    const enabled = await setLayerEnabled('ham-radio');
+    if (enabled === false) return { ok: false, choice, failedLayerIds: ['ham-radio'] };
+    openHamRadioSection?.(mission.section);
+    return { ok: true, choice };
+  }
+  if (mission.kind === 'psk-reporter') {
+    const input = await requestPskReporterQuery?.();
+    if (!input) return { ok: false, choice, cancelled: true };
+    const enabled = await setLayerEnabled('ham-radio');
+    if (enabled === false) return { ok: false, choice, failedLayerIds: ['ham-radio'] };
+    openHamRadioSection?.(mission.section);
+    const result = await searchPskReporter?.(input);
+    return { ok: Boolean(result), choice, result };
   }
   // Globe missions: start the pull-out and the layer work together so the
   // camera is already moving while the feeds spin up. The flight is framing,
@@ -318,6 +351,8 @@ export function initFirstRunExperience({
   storage,
   sessionStorageRef,
   location = globalThis.location,
+  openHamRadioSection,
+  searchPskReporter,
 } = {}) {
   const root = documentRef?.getElementById?.('first-run-launcher');
   if (!root || root.dataset.initialized === 'true') return null;
@@ -345,6 +380,63 @@ export function initFirstRunExperience({
   const previouslyFocused = documentRef.activeElement;
   let busy = false;
   let closing = false;
+  const pskPrompt = documentRef?.getElementById?.('first-run-psk-prompt');
+
+  const requestPskReporterQuery = () => new Promise((resolve) => {
+    if (!pskPrompt) { resolve(null); return; }
+    const form = pskPrompt.querySelector('form');
+    const kind = pskPrompt.querySelector('[data-psk-query-kind]');
+    const query = pskPrompt.querySelector('[data-psk-query-value]');
+    const label = pskPrompt.querySelector('[data-psk-query-label]');
+    const cancel = pskPrompt.querySelector('[data-psk-query-cancel]');
+    let settled = false;
+    const sync = () => {
+      const qth = kind?.value === 'qth';
+      if (label) label.textContent = qth ? 'QTH, city, state, country or Maidenhead grid' : 'Amateur-radio callsign';
+      if (query) query.placeholder = qth ? 'Denver, CO or DM79' : 'KC5CW';
+    };
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      form?.removeEventListener('submit', submit);
+      cancel?.removeEventListener('click', cancelPrompt);
+      kind?.removeEventListener('change', sync);
+      pskPrompt.removeEventListener('keydown', keydown);
+      pskPrompt.classList.remove('visible');
+      pskPrompt.hidden = true;
+      root.classList.remove('first-run-prompting');
+      root.removeAttribute('aria-hidden');
+      root.querySelector('[data-first-run-choice="psk-reporter"]')?.focus?.();
+      resolve(value);
+    };
+    const submit = (event) => {
+      event.preventDefault();
+      const value = String(query?.value || '').trim();
+      if (!value || !form?.reportValidity?.()) return;
+      finish({ kind: kind?.value === 'qth' ? 'qth' : 'callsign', query: value });
+    };
+    const cancelPrompt = () => finish(null);
+    const keydown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); cancelPrompt(); return;
+      }
+      if (event.key !== 'Tab') return;
+      const order = [...pskPrompt.querySelectorAll('button, input, select')].filter((node) => !node.disabled && node.getClientRects().length > 0);
+      if (!order.length) return;
+      const first = order[0], last = order[order.length - 1], active = documentRef.activeElement;
+      if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+    };
+    form?.addEventListener('submit', submit);
+    cancel?.addEventListener('click', cancelPrompt);
+    kind?.addEventListener('change', sync);
+    pskPrompt.addEventListener('keydown', keydown);
+    sync();
+    root.classList.add('first-run-prompting');
+    root.setAttribute('aria-hidden', 'true');
+    pskPrompt.hidden = false;
+    globalThis.requestAnimationFrame?.(() => { pskPrompt.classList.add('visible'); kind?.focus?.(); });
+  });
 
   const focusables = () => [
     ...root.querySelectorAll('button, input, [href], [tabindex]:not([tabindex="-1"])'),
@@ -404,6 +496,7 @@ export function initFirstRunExperience({
     documentRef.removeEventListener('keydown', onKeyDown, true);
     globalThis.removeEventListener?.('resize', onViewportResize);
     surfaceObserver?.disconnect();
+    pskPrompt?.remove();
     const remove = () => root.remove();
     root.addEventListener('transitionend', remove, { once: true });
     // `transitionend` never fires under prefers-reduced-motion (no transition),
@@ -455,6 +548,9 @@ export function initFirstRunExperience({
         // these layers, so it persists exactly as clicking those rows would.
         setLayerEnabled: (layerId) => dataManager.setEnabled(layerId, true, { origin: 'user' }),
         flyToGlobe: () => styleManager.resetToGlobeView(),
+        openHamRadioSection,
+        requestPskReporterQuery,
+        searchPskReporter,
       });
     } catch (error) {
       // A thrown mission is a real defect worth seeing in a bug report; the
@@ -462,6 +558,11 @@ export function initFirstRunExperience({
       console.warn('[First run] Mission launch failed:', error);
     }
     if (closing) return;
+    if (outcome?.cancelled) {
+      setBusy(false);
+      event.currentTarget?.focus?.();
+      return;
+    }
     if (outcome?.ok) {
       dismiss();
       return;

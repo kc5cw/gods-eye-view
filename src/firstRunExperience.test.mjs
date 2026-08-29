@@ -342,7 +342,7 @@ test('a surface class that never clears is an ACCEPTED no-show, not a timer', ()
 test('the scroll fade only appears when the list really overflows', () => {
   const module = fs.readFileSync(new URL('./firstRunExperience.js', import.meta.url), 'utf8');
   const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-  // A fade on a card where all five tiles fit promises a sixth mission that does
+  // A fade on a card where all seven tiles fit promises another mission that does
   // not exist, which is worse than no affordance at all.
   assert.match(module, /const overflows = choiceList\.scrollHeight > choiceList\.clientHeight \+ 1;/);
   assert.match(module, /choiceList\.dataset\.scrollable = String\(overflows\);/);
@@ -374,8 +374,8 @@ test('the launcher yields on engage and waits when a surface is already up', () 
 
 // ── Per-mission behavior ─────────────────────────────────────────────────────
 
-function missionSpy({ contextOk = true, layerResult = () => true, globe = async () => ({ ok: true }) } = {}) {
-  const calls = { contextModes: [], layerIds: [], globeFlights: 0 };
+function missionSpy({ contextOk = true, layerResult = () => true, globe = async () => ({ ok: true }), pskInput = { kind: 'callsign', query: 'N0CALL' }, pskResult = { reports: [] } } = {}) {
+  const calls = { contextModes: [], layerIds: [], globeFlights: 0, hamSections: [], pskQueries: [] };
   return {
     calls,
     deps: {
@@ -391,21 +391,50 @@ function missionSpy({ contextOk = true, layerResult = () => true, globe = async 
         calls.globeFlights += 1;
         return globe();
       },
+      openHamRadioSection: (section) => calls.hamSections.push(section),
+      requestPskReporterQuery: async () => pskInput,
+      searchPskReporter: async (input) => { calls.pskQueries.push(input); return pskResult; },
     },
   };
 }
 
-test('the menu is the four owner-ordered missions', () => {
+test('the menu puts the three Ham edition views above the standard missions', () => {
   // INFRASTRUCTURE was removed after the field tested it: enabling all
   // three bundled layers at once put ~5,700 entities on a full-earth view and
   // tanked the frame rate. The layers stay reachable by hand and by voice; what
   // went is the one-click globe-scale dump. Restoring the tile needs the
   // globe-LOD declutter first.
   assert.deepEqual(Object.keys(FIRST_RUN_MISSIONS), [
+    'ham-radio', 'overhead-pass', 'psk-reporter',
     'contacts', 'space-missions', 'environmental', 'explore',
   ]);
   assert.equal(FIRST_RUN_MISSIONS.infrastructure, undefined,
     'the infrastructure mission must be gone, not dormant');
+});
+
+test('Ham Radio and overhead-pass views enable one layer and open distinct sections', async () => {
+  for (const [choice, section] of [['ham-radio', 'grey-line'], ['overhead-pass', 'passes']]) {
+    const spy = missionSpy();
+    const outcome = await runFirstRunChoice(choice, spy.deps);
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(spy.calls.layerIds, ['ham-radio']);
+    assert.deepEqual(spy.calls.hamSections, [section]);
+    assert.deepEqual(spy.calls.pskQueries, []);
+  }
+});
+
+test('PSK Reporter collects input before enabling the layer and maps the query', async () => {
+  const spy = missionSpy({ pskInput: { kind: 'qth', query: 'DM79' } });
+  const outcome = await runFirstRunChoice('psk-reporter', spy.deps);
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(spy.calls.layerIds, ['ham-radio']);
+  assert.deepEqual(spy.calls.hamSections, ['psk-reporter']);
+  assert.deepEqual(spy.calls.pskQueries, [{ kind: 'qth', query: 'DM79' }]);
+
+  const cancelled = missionSpy({ pskInput: null });
+  const cancelledOutcome = await runFirstRunChoice('psk-reporter', cancelled.deps);
+  assert.equal(cancelledOutcome.cancelled, true);
+  assert.deepEqual(cancelled.calls.layerIds, [], 'Back must not persistently enable Ham Radio');
 });
 
 test('Live Contacts and Space Missions go through the one setContextMode facade', async () => {
@@ -477,9 +506,9 @@ test('a refused layer fails the mission by name, and a stalled flight never does
 test('Explore manually touches nothing at all, and an unknown choice is inert', async () => {
   const spy = missionSpy();
   assert.equal((await runFirstRunChoice('explore', spy.deps)).ok, true);
-  assert.deepEqual(spy.calls, { contextModes: [], layerIds: [], globeFlights: 0 });
+  assert.deepEqual(spy.calls, { contextModes: [], layerIds: [], globeFlights: 0, hamSections: [], pskQueries: [] });
   assert.equal((await runFirstRunChoice('nope', spy.deps)).ok, false);
-  assert.deepEqual(spy.calls, { contextModes: [], layerIds: [], globeFlights: 0 });
+  assert.deepEqual(spy.calls, { contextModes: [], layerIds: [], globeFlights: 0, hamSections: [], pskQueries: [] });
 });
 
 test('a failed Context mission reports the layers the facade named', async () => {
@@ -550,7 +579,7 @@ test('markup, startup ordering and accessibility remain pinned', () => {
   const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
   assert.match(html, /id="first-run-launcher" role="dialog"[^>]*aria-labelledby="first-run-title"[^>]*hidden/);
-  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 4);
+  assert.equal((html.match(/data-first-run-choice=/g) || []).length, 7);
   assert.match(html, /data-first-run-status[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(html, /<input type="checkbox" data-first-run-suppress \/>/);
   assert.match(html, /<strong data-first-run-environmental-title>/);
@@ -573,14 +602,17 @@ test('markup, startup ordering and accessibility remain pinned', () => {
 
   // Menu order is the owner's, read straight off the markup.
   const order = [...html.matchAll(/data-first-run-choice="([a-z-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(order, ['contacts', 'space-missions', 'environmental', 'explore']);
+  assert.deepEqual(order, ['ham-radio', 'overhead-pass', 'psk-reporter', 'contacts', 'space-missions', 'environmental', 'explore']);
+  assert.match(html, /id="first-run-psk-prompt" role="dialog" aria-modal="true"/);
+  assert.match(html, /data-psk-query-kind/);
+  assert.match(html, /data-psk-query-value/);
   assert.doesNotMatch(html, /data-first-run-choice="infrastructure"/,
     'the removed tile must leave no markup behind');
 
   const startup = main.slice(main.indexOf('void Promise.all(['), main.indexOf('// Expose for debugging'));
   assert.match(startup, /styleManager\.initialRestorePromise/);
   assert.ok(startup.indexOf("loadingScreen.classList.add('hidden')") < startup.indexOf('initFirstRunExperience'));
-  assert.match(startup, /initFirstRunExperience\(\{ styleManager, dataManager \}\)/);
+  assert.match(startup, /initFirstRunExperience\(\{[\s\S]*?styleManager,[\s\S]*?dataManager,[\s\S]*?openHamRadioSection:[\s\S]*?searchPskReporter:/);
 
   assert.match(css, /body\.ui-clean-view #first-run-launcher/);
   assert.match(css, /body\.recording-mode #first-run-launcher/);
@@ -646,7 +678,7 @@ test('the DISPLAY rail starts collapsed on a first run, and a stored choice wins
 
 // ── Voice: instruction-only, tool schema byte-unchanged ─────────────────────
 
-test('first-run missions preserve the frozen Ham Radio v0.2.0 voice schema', () => {
+test('first-run missions preserve the frozen Ham Radio voice schema', () => {
   const src = fs.readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
   const start = src.indexOf('const GEV_REALTIME_TOOLS = [');
   assert.ok(start > 0, 'GEV_REALTIME_TOOLS must still be a single literal array');

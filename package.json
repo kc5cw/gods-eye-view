@@ -1,8 +1,8 @@
 {
   "name": "gods-eye-view",
   "private": true,
-  "version": "0.2.0",
-  "description": "God's Eye View — Ham Radio edition: satellite passes, callsign profiles, Zulu timeline, footprints, grey line and optional local voice.",
+  "version": "0.3.0",
+  "description": "God's Eye View — Ham Radio edition: satellite passes, PSK Reporter, callsign profiles, Zulu timeline, footprints, grey line and optional local voice.",
   "type": "module",
   "license": "MIT",
   "author": "Bilawal Sidhu",

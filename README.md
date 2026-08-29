@@ -3,7 +3,7 @@
 <img src="public/logo.svg" width="130" alt="God's Eye View eye and globe logo">
 
 # God's Eye View
-### HAM RADIO v<!-- HAM_VERSION -->0.2.0<!-- /HAM_VERSION -->
+### HAM RADIO v<!-- HAM_VERSION -->0.3.0<!-- /HAM_VERSION -->
 
 **Your callsign. Your station. Your next satellite pass.**
 
@@ -15,8 +15,8 @@ An independent amateur-radio-focused edition of [Bilawal Sidhu's God's Eye View]
 
 ## Ham Radio first
 
-1. Open your running app and choose **Explore manually**.
-2. In **DATA LAYERS**, turn **Ham Radio ON → Pass planner**.
+1. Open your running app and choose **OVERHEAD SATELLITE PASS** from the three Ham-first choices at the top. It opens the same Ham Radio panel available under **DATA LAYERS**.
+2. Choose **HAM RADIO** for the default grey-line view, or **PSK REPORTER** to map recent contributed endpoints by callsign or QTH.
 3. Enter a station address/place or exact coordinates. Choose the mode, minimum elevation and search window.
 4. Click **Predict next 10 passes**, then expand a pass for pointing, sky path, TX/RX frequencies, modes, Doppler references and source notes.
 5. Use **Footprints** to see the projected path. Select a satellite, unlock the top **Zulu clock**, then scroll/step, pause/play, enter UTC or reset live.
@@ -31,6 +31,7 @@ An independent amateur-radio-focused edition of [Bilawal Sidhu's God's Eye View]
 | Area | Capability |
 |---|---|
 | Ham pass planning | Next ten qualifying passes, AOS/peak/LOS, useful windows, sky plot, true azimuth/elevation, range, radio modes, Doppler and CSV export |
+| PSK Reporter | First-launch callsign/QTH prompt, recent reported TX/RX endpoints and geodesic paths; five-minute source-respecting cache |
 | Callsign workspaces | Up to 20 browser-local profiles; autosave; separate station, layer, map and display settings |
 | Satellite time | Locked Zulu counter; wheel/interval steps, pause/play at 1×, UTC entry, live reset; predicted position/footprint synchronization |
 | Orbital freshness | Automatic refresh/cache health, epoch-based age, >24-hour banner and per-tab-session dismissal |
@@ -80,6 +81,7 @@ Use buttons first. For speech, configure either the original cloud Realtime path
 
 - [Beginner website: Ham Radio first](https://kc5cw.github.io/gods-eye-view/)
 - [Pass calculation and radio data](docs/ham-pass-planner.md)
+- [PSK Reporter view](docs/psk-reporter.md)
 - [Zulu clock and preview limits](docs/satellite-zulu-time.md)
 - [Grey line](docs/ham-grey-line.md) · [Orbital freshness](docs/orbital-freshness.md)
 - [Webb and SpaceX data](docs/space-explorer.md) · [Geography and footprints](docs/geography-and-ground-tracks.md)
