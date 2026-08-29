@@ -183,11 +183,12 @@ async function init() {
 
     loaderStatus.textContent = 'Loading Google 3D Tiles...';
     let tileset = null;
+    const createGoogleTileset = () => Cesium.createGooglePhotorealistic3DTileset({
+      onlyUsingWithGoogleGeocoder: true,
+    });
     try {
       // Load Google Photorealistic 3D Tiles
-      tileset = await Cesium.createGooglePhotorealistic3DTileset({
-        onlyUsingWithGoogleGeocoder: true,
-      });
+      tileset = await createGoogleTileset();
       viewer.scene.primitives.add(tileset);
       // NOTE: Cesium World Terrain intentionally disabled — conflicts with Google 3D Tiles at high zoom.
       // Google Photorealistic 3D Tiles provide their own terrain/elevation.
@@ -204,6 +205,7 @@ async function init() {
 
     const mapStackController = new MapStackController(viewer, {
       googleTileset: tileset,
+      googleTilesetFactory: createGoogleTileset,
       cesiumToken,
       initialStack: tileset ? 'photoreal' : 'osm',
       // Task 5 (height-datum fix): rebroadcast stack changes as a window

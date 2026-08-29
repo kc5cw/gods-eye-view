@@ -3493,6 +3493,14 @@ export class StyleManager {
     });
 
     this._renderMapStackState(this.mapStackController.getState());
+    this._mapStackChangeHandler = (event) => {
+      const state = event?.detail;
+      if (!state) return;
+      this._renderMapStackState(state);
+      if (state.status === 'error' && state.lastError) this._showToast(state.lastError);
+      if (state.status === 'ready') this._syncShareState();
+    };
+    window.addEventListener('gev:map-stack-changed', this._mapStackChangeHandler);
   }
 
   /**
@@ -10137,6 +10145,10 @@ export class StyleManager {
       this._initialShareGestureHandler = null;
     }
     this.shareLinkManager?.destroy();
+    if (this._mapStackChangeHandler) {
+      window.removeEventListener('gev:map-stack-changed', this._mapStackChangeHandler);
+      this._mapStackChangeHandler = null;
+    }
     if (this._awarenessSelectedHandler) {
       window.removeEventListener('gev:awareness-subject-selected', this._awarenessSelectedHandler);
       this._awarenessSelectedHandler = null;

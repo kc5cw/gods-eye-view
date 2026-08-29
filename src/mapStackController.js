@@ -1,5 +1,9 @@
 import * as Cesium from 'cesium';
-import { governorRequestRender } from './renderGovernor.js';
+import {
+  governorRequestRender,
+  holdContinuousRender,
+  releaseContinuousRender,
+} from './renderGovernor.js';
 
 export const MAP_STACKS = [
   {
@@ -35,6 +39,10 @@ export const MAP_STACKS = [
 ];
 
 const DEFAULT_OSM_CREDIT = '© OpenStreetMap contributors';
+const PHOTOREAL_WARMUP_HOLD = 'map-stack-photoreal-warmup';
+const DEFAULT_PHOTOREAL_WARMUP_MS = 12_000;
+const MIN_PHOTOREAL_VISIBLE_TILES = 2;
+const MAX_PHOTOREAL_TILE_FAILURES = 3;
 
 // Keyless global ellipsoidal terrain (Re:Earth Terrain / Mapterhorn, CC BY 4.0,
 // EGM2008 geoid via NGA) — quantized-mesh 1.0, `ellipsoid` data-type. Fixes
@@ -52,13 +60,18 @@ const REEARTH_TERRAIN_URL = 'https://terrain.reearth.land/cesium-mesh/ellipsoid'
 export class MapStackController {
   constructor(viewer, {
     googleTileset = null,
+    googleTilesetFactory = null,
     cesiumToken = '',
     initialStack = 'photoreal',
     onChange = null,
     onError = null,
+    photorealWarmupMs = DEFAULT_PHOTOREAL_WARMUP_MS,
   } = {}) {
     this.viewer = viewer;
     this.googleTileset = googleTileset;
+    this.googleTilesetFactory = typeof googleTilesetFactory === 'function'
+      ? googleTilesetFactory
+      : null;
     this.cesiumToken = String(cesiumToken || '').trim();
     this._onChange = onChange;
     this._onError = onError;
@@ -67,6 +80,9 @@ export class MapStackController {
     this._imageryProviders = new Map();
     this._isSwitching = false;
     this._lastError = null;
+    this._photorealFailed = false;
+    this._photorealWarmupCleanup = null;
+    this._photorealWarmupMs = Math.max(250, Number(photorealWarmupMs) || DEFAULT_PHOTOREAL_WARMUP_MS);
     // Tracks which terrain PROVIDER is actually installed on the scene, not
     // just an ion-available boolean: 'world' (Cesium World Terrain, ion
     // token), 'keyless' (Re:Earth or its Ellipsoid fallback), or null (never
@@ -149,7 +165,7 @@ export class MapStackController {
   isStackAvailable(id) {
     const stack = this.getStack(id);
     if (!stack) return false;
-    if (stack.kind === 'photoreal') return !!this.googleTileset;
+    if (stack.kind === 'photoreal') return !!this.googleTileset || !!this.googleTilesetFactory;
     if (stack.requiresIon) return !!this.cesiumToken;
     return true;
   }
@@ -189,7 +205,16 @@ export class MapStackController {
       const message = error?.message || String(error);
       this._lastError = message;
       this._onError?.(message, stack);
-      if (this.googleTileset) {
+      if (stack.kind === 'photoreal') {
+        // A root tileset promise may reject while an older, already-stalled
+        // tileset object still exists. Never reactivate that stale object and
+        // return to the beige placeholder; keep a usable road map underneath.
+        this._photorealFailed = true;
+        const osm = this.getStack('osm');
+        await this._activateGlobeStack(osm, gen);
+        if (gen !== this._switchGen) return this.getState();
+        this._activeId = 'osm';
+      } else if (this.googleTileset && !this._photorealFailed) {
         await this._activatePhotoreal(gen);
         if (gen !== this._switchGen) return this.getState();
         this._activeId = 'photoreal';
@@ -216,9 +241,14 @@ export class MapStackController {
   }
 
   async _activatePhotoreal(gen) {
+    if (!this.googleTileset || this._photorealFailed) {
+      await this._replaceGoogleTileset(gen);
+      if (gen != null && gen !== this._switchGen) return;
+    }
     this._removeImageryLayer();
     if (this.googleTileset) this.googleTileset.show = true;
     this.viewer.scene.globe.show = false;
+    this._startPhotorealWarmup(gen);
     // Terrain is left UNTOUCHED here. The photoreal globe is hidden
     // (`globe.show = false`), so the terrain provider is inert — it renders and
     // streams nothing. Routing this through `_setWorldTerrainEnabled(false)`
@@ -234,6 +264,7 @@ export class MapStackController {
   }
 
   async _activateGlobeStack(stack, gen) {
+    this._stopPhotorealWarmup();
     const provider = await this._getImageryProvider(stack);
     // A newer switch started while the provider was resolving — don't touch the
     // scene's imagery layers, the winning switch already owns them (M7).
@@ -246,6 +277,125 @@ export class MapStackController {
     if (this.googleTileset) this.googleTileset.show = false;
     this.viewer.scene.globe.show = true;
     await this._setWorldTerrainEnabled(!!this.cesiumToken, gen);
+  }
+
+  /**
+   * Creates a fresh Google tileset after a partial/streaming failure. The
+   * factory deliberately returns an unattached tileset so this controller is
+   * the single owner of replacement and cleanup.
+   */
+  async _replaceGoogleTileset(gen) {
+    if (!this.googleTilesetFactory) {
+      if (this.googleTileset) return this.googleTileset;
+      throw new Error('Google 3D is unavailable; continuing with OSM');
+    }
+
+    const replacement = await this.googleTilesetFactory();
+    if (gen != null && gen !== this._switchGen) {
+      replacement?.destroy?.();
+      return null;
+    }
+    if (!replacement) throw new Error('Google 3D returned no tileset; continuing with OSM');
+
+    const previous = this.googleTileset;
+    if (previous && previous !== replacement) {
+      previous.show = false;
+      this.viewer.scene.primitives?.remove?.(previous);
+    }
+    this.viewer.scene.primitives?.add?.(replacement);
+    this.googleTileset = replacement;
+    this._photorealFailed = false;
+    return replacement;
+  }
+
+  /**
+   * Keeps Cesium rendering while Google selects and streams the first useful
+   * city-level tiles. A tileset promise only proves that root.json loaded; it
+   * can still stall on the coarse beige root tile. If no useful refinement
+   * arrives, fail back to OSM so labels never float over a blank globe.
+   */
+  _startPhotorealWarmup(gen) {
+    this._stopPhotorealWarmup();
+    const tileset = this.googleTileset;
+    if (!tileset) return;
+
+    holdContinuousRender(PHOTOREAL_WARMUP_HOLD);
+    const seen = new WeakSet();
+    let visibleCount = 0;
+    let failureCount = 0;
+    let settled = false;
+    let timer = null;
+    const removers = [];
+
+    const stop = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      for (const remove of removers) remove?.();
+      releaseContinuousRender(PHOTOREAL_WARMUP_HOLD);
+      if (this._photorealWarmupCleanup === stop) this._photorealWarmupCleanup = null;
+    };
+    const succeed = () => {
+      this._photorealFailed = false;
+      stop();
+      governorRequestRender('photoreal-ready');
+    };
+    const fail = (detail) => {
+      if (settled || gen !== this._switchGen) {
+        stop();
+        return;
+      }
+      this._photorealFailed = true;
+      tileset.show = false;
+      stop();
+      const message = `Google 3D did not finish loading (${detail}); switched to OSM. Select Google 3D to retry.`;
+      this._lastError = message;
+      this._onError?.(message, this.getStack('photoreal'));
+      this._emitChange('error');
+      void this.setStack('osm').catch((error) => {
+        console.warn('[mapStackController] OSM recovery failed:', error);
+      });
+    };
+    const readyTileCount = () => Number(
+      tileset.statistics?.numberOfTilesWithContentReady
+      ?? tileset._statistics?.numberOfTilesWithContentReady
+      ?? 0,
+    );
+    const onVisible = (tile) => {
+      if (tile && !seen.has(tile)) {
+        seen.add(tile);
+        visibleCount += 1;
+      }
+      if (visibleCount >= MIN_PHOTOREAL_VISIBLE_TILES || readyTileCount() >= MIN_PHOTOREAL_VISIBLE_TILES) {
+        succeed();
+      }
+    };
+    const onFailed = (error) => {
+      failureCount += 1;
+      if (failureCount >= MAX_PHOTOREAL_TILE_FAILURES) {
+        fail(error?.message || 'tile requests failed');
+      }
+    };
+
+    const visibleRemover = tileset.tileVisible?.addEventListener?.(onVisible);
+    const failedRemover = tileset.tileFailed?.addEventListener?.(onFailed);
+    if (typeof visibleRemover === 'function') removers.push(visibleRemover);
+    if (typeof failedRemover === 'function') removers.push(failedRemover);
+
+    timer = setTimeout(() => {
+      if (visibleCount >= MIN_PHOTOREAL_VISIBLE_TILES || readyTileCount() >= MIN_PHOTOREAL_VISIBLE_TILES) {
+        succeed();
+      } else {
+        fail('no detailed tiles arrived');
+      }
+    }, this._photorealWarmupMs);
+    this._photorealWarmupCleanup = stop;
+  }
+
+  _stopPhotorealWarmup() {
+    this._photorealWarmupCleanup?.();
+    this._photorealWarmupCleanup = null;
+    releaseContinuousRender(PHOTOREAL_WARMUP_HOLD);
   }
 
   async _getImageryProvider(stack) {
