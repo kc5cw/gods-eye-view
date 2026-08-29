@@ -42,6 +42,7 @@ test('row actions reopen only the requested Ham Radio section while enabled', as
   const { viewer, manager, layer } = harness(), opened = [];
   getHamRadioPanel(viewer).open = section => opened.push(section);
   await manager.setEnabled('ham-radio', true);
+  assert.deepEqual(opened, [], 'enabling the layer must not open a panel');
   layer.onRowAction('footprints'); layer.onRowAction('passes'); layer.onRowAction('grey-line');
   assert.deepEqual(opened.slice(-3), ['footprints', 'passes', 'grey-line']);
   await manager.setEnabled('ham-radio', false);
@@ -89,4 +90,16 @@ test('panel switching retains independent result areas and section status', () =
   panel.open('footprints');
   assert.equal(panel.status.textContent, 'Showing 1 footprint');
   panel.setEnabled(false); assert.equal(panel.panel.hidden, true);
+});
+
+test('startup enable and profile restore never reveal the pass planner', () => {
+  const panel = getHamRadioPanel({ startup: true });
+  panel.panel = { hidden: true };
+  panel.setPassSettings = () => {};
+  panel.setCoverageSettings = () => {};
+  panel.setEnabled(true);
+  panel.applyProfileSettings({ section: 'passes' });
+  assert.equal(panel.enabled, true);
+  assert.equal(panel.section, 'passes');
+  assert.equal(panel.panel.hidden, true);
 });

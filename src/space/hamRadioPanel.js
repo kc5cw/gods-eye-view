@@ -91,11 +91,14 @@ class HamRadioPanel {
     }
     document.body.append(panel); this.panel = panel; this.content = this.contents.passes;
     panel.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); this.close(true); } });
-    if (this.enabled) this.open(this.section);
   }
   setEnabled(enabled) {
     this.enabled = enabled;
-    if (enabled) this.open(this.section); else this.close();
+    // Layer visibility and panel visibility are deliberately independent.
+    // Ham Radio is enabled on a normal first run so the grey line can be live,
+    // but that must never put the pass planner over the first-view chooser.
+    // The planner opens only through an explicit section action.
+    if (!enabled) this.close();
   }
   open(section = 'passes') {
     const previous = this.section;
@@ -132,7 +135,9 @@ class HamRadioPanel {
   applyProfileSettings(settings) {
     const safe = normalizeHamSettings(settings);
     this.setPassSettings?.(safe.passes); this.setCoverageSettings?.(safe.footprints);
-    this.open(safe.section);
+    // Profiles remember which tab to use next, not whether a modal was open.
+    // Restoring a profile happens during startup and must remain chrome-silent.
+    this.section = safe.section;
   }
   makeGreyLineControls() {
     const controls = node('div', '', 'ham-grey-line-controls');

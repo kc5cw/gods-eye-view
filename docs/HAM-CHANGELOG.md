@@ -1,5 +1,11 @@
 # Ham Radio edition changelog
 
+## 0.3.1 — 2026-08-28
+
+- Keeps the Ham Radio layer and default grey line active without automatically opening panel chrome during startup.
+- Opens the pass planner only after an explicit Overhead Satellite Pass or Pass planner selection.
+- Restores callsign-profile Ham settings without placing a saved panel over the first-view chooser.
+
 ## 0.3.0 — 2026-08-28
 
 - Puts Ham Radio, Overhead Satellite Pass and PSK Reporter at the top of the

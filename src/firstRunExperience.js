@@ -89,7 +89,6 @@ export function environmentalLabel(choice = ENVIRONMENTAL_LABEL_CHOICE) {
 export const FIRST_RUN_MISSIONS = Object.freeze({
   'ham-radio': Object.freeze({
     kind: 'ham',
-    section: 'grey-line',
     busyText: 'Opening Ham Radio…',
   }),
   'overhead-pass': Object.freeze({
@@ -280,7 +279,7 @@ export async function runFirstRunChoice(choice, { setContextMode, setLayerEnable
   if (mission.kind === 'ham') {
     const enabled = await setLayerEnabled('ham-radio');
     if (enabled === false) return { ok: false, choice, failedLayerIds: ['ham-radio'] };
-    openHamRadioSection?.(mission.section);
+    if (mission.section) openHamRadioSection?.(mission.section);
     return { ok: true, choice };
   }
   if (mission.kind === 'psk-reporter') {

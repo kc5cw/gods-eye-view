@@ -412,13 +412,13 @@ test('the menu puts the three Ham edition views above the standard missions', ()
     'the infrastructure mission must be gone, not dormant');
 });
 
-test('Ham Radio and overhead-pass views enable one layer and open distinct sections', async () => {
-  for (const [choice, section] of [['ham-radio', 'grey-line'], ['overhead-pass', 'passes']]) {
+test('Ham Radio stays chrome-silent while overhead pass explicitly opens the planner', async () => {
+  for (const [choice, section] of [['ham-radio', null], ['overhead-pass', 'passes']]) {
     const spy = missionSpy();
     const outcome = await runFirstRunChoice(choice, spy.deps);
     assert.equal(outcome.ok, true);
     assert.deepEqual(spy.calls.layerIds, ['ham-radio']);
-    assert.deepEqual(spy.calls.hamSections, [section]);
+    assert.deepEqual(spy.calls.hamSections, section ? [section] : []);
     assert.deepEqual(spy.calls.pskQueries, []);
   }
 });
