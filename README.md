@@ -3,7 +3,7 @@
 <img src="public/logo.svg" width="130" alt="God's Eye View eye and globe logo">
 
 # God's Eye View
-### HAM RADIO v<!-- HAM_VERSION -->0.3.1<!-- /HAM_VERSION -->
+### HAM RADIO v<!-- HAM_VERSION -->0.4.0<!-- /HAM_VERSION -->
 
 **Your callsign. Your station. Your next satellite pass.**
 
@@ -32,6 +32,7 @@ An independent amateur-radio-focused edition of [Bilawal Sidhu's God's Eye View]
 |---|---|
 | Ham pass planning | Next ten qualifying passes, AOS/peak/LOS, useful windows, sky plot, true azimuth/elevation, range, radio modes, Doppler and CSV export |
 | PSK Reporter | First-launch callsign/QTH prompt, recent reported TX/RX endpoints and geodesic paths; five-minute source-respecting cache |
+| City labels | Say “add city names” to place token-free Natural Earth labels over Google 3D without changing the basemap |
 | Callsign workspaces | Up to 20 browser-local profiles; autosave; separate station, layer, map and display settings |
 | Satellite time | Locked Zulu counter; wheel/interval steps, pause/play at 1×, UTC entry, live reset; predicted position/footprint synchronization |
 | Orbital freshness | Automatic refresh/cache health, epoch-based age, >24-hour banner and per-tab-session dismissal |

@@ -65,6 +65,15 @@ test('the counting contract is stated in the Realtime instructions', () => {
   assert.match(text, /flights layer loads where you look/, 'rule 5: the loaded-data caveat');
 });
 
+test('generic city-name requests route to the token-free city label layer', () => {
+  const tools = new Map(realtimeTools().map((tool) => [tool.name, tool]));
+  const layerIds = tools.get('set_layer_visibility').parameters.properties.layerId.enum;
+  assert.ok(layerIds.includes('city-labels'));
+  assert.match(voice, /"add\/show city names"[\s\S]*?set_layer_visibility\{layerId:"city-labels",enabled:true\}/);
+  assert.match(voice, /Keep the current Google 3D\/imagery stack/);
+  assert.match(voice, /Use set_map_stack bing-labels only when the user explicitly asks for Bing/);
+});
+
 test('Context panel opening stays distinct from Contacts activation', () => {
   const start = voice.indexOf("'For requests to open, show, reveal, or focus a menu/panel");
   assert.ok(start >= 0, 'panel-routing instruction is missing');

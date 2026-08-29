@@ -676,7 +676,7 @@ test('the DISPLAY rail starts collapsed on a first run, and a stored choice wins
   );
 });
 
-// ── Voice: instruction-only, tool schema byte-unchanged ─────────────────────
+// ── Voice: release schema stays explicitly frozen ───────────────────────────
 
 test('first-run missions preserve the frozen Ham Radio voice schema', () => {
   const src = fs.readFileSync(new URL('../vite.config.js', import.meta.url), 'utf8');
@@ -685,11 +685,11 @@ test('first-run missions preserve the frozen Ham Radio voice schema', () => {
   const end = src.indexOf('\n];\n', start);
   const block = src.slice(start, end + 4);
 
-  assert.equal(block.length, 37493, 'tool schema byte length drifted from the Ham Radio release baseline');
+  assert.equal(block.length, 37609, 'tool schema byte length drifted from the Ham Radio release baseline');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    'bfb246cd0501f27596c5f52fbe38700f4bcb4d57b428b8ff18df91c607d632db',
-    'the first-run missions must ride EXISTING tools: no schema edit, no cache bust',
+    'b02d0573e5a028f2de731e97ce2a53653fd73fd7bfd70df70347d8ea06f5b1ca',
+    'voice schema changes must be deliberate and update this release baseline',
   );
 
   // ...and the mapping that makes them reachable by voice is one instruction

@@ -157,6 +157,12 @@ export const DATA_CREDITS = [
       'Contributed spots and locators may be delayed, coarse, missing or self-reported.',
   },
   {
+    key: 'city-labels',
+    html:
+      'City labels: <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/" target="_blank" rel="noopener">Natural Earth populated places</a> ' +
+      '(public domain; names and importance ranks are generalized for cartographic display)',
+  },
+  {
     key: 'reearth-terrain',
     html:
       'Terrain (keyless globe stacks): ' +

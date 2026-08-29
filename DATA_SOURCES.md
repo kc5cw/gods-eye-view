@@ -65,7 +65,7 @@ Static datasets shipped in the repo for an out-of-the-box experience. **None are
 | **Datacenters** (~4.3K) | `datacenters/` | **ODbL 1.0** (OpenStreetMap extract) | ✅ (attribution + share-alike on data) | "© OpenStreetMap contributors" |
 | **Dams** (704) | `dams/` | **ODbL 1.0** (OpenInfraMap / OSM extract) | ✅ (attribution + share-alike on data) | "© OpenStreetMap contributors" (+ Open Infrastructure Map) |
 | **TeleGeography Submarine Cable Map** (712 cables + 1,917 landing points) | `telegeography_submarine_cables/` | **CC BY-NC-SA 3.0** | ❌ **NonCommercial — remove for commercial use** | "© TeleGeography — submarinecablemap.com" |
-| **Natural Earth physical regions** (1,046 land + 292 marine named polygons) | `natural_earth/` | **Public domain** | ✅ (no restrictions) | "Made with Natural Earth" (courtesy credit — not legally required) |
+| **Natural Earth regions + populated places** (1,046 land + 292 marine polygons; 7,342 city/town points) | `natural_earth/` | **Public domain** | ✅ (no restrictions) | "Made with Natural Earth" (courtesy credit — not legally required) |
 | **DataSF Analysis Neighborhoods** (41 SF neighborhood polygons) | `neighborhoods/` | **PDDL 1.0** (public domain) | ✅ (no restrictions) | "City & County of San Francisco — DataSF" (courtesy — not legally required) |
 
 ### ⚠️ TeleGeography is bundled but NonCommercial
@@ -97,9 +97,9 @@ transaction quota. Requires a free `FIRMS_MAP_KEY`
 (https://firms.modaps.eosdis.nasa.gov/api/map_key/); the layer is empty without it.
 The former bundled 2026-05-25 snapshot was removed 2026-07-16.
 
-### Natural Earth physical regions (`natural_earth/`)
+### Natural Earth physical regions and city labels (`natural_earth/`)
 
-Curated from the **Natural Earth 10m physical vectors** (https://www.naturalearthdata.com/ —
+Curated from the **Natural Earth 10m physical and cultural vectors** (https://www.naturalearthdata.com/ —
 fetched from the canonical `nvkelso/natural-earth-vector` GitHub repo, commit
 `ca96624a56bd078437bca8184e78163e5039ad19`, 2026-07-28): `ne_10m_geography_regions_polys`
 (mountain ranges, deserts, plateaus, peninsulas, islands, …) → `regions.json` and
@@ -107,7 +107,14 @@ fetched from the canonical `nvkelso/natural-earth-vector` GitHub repo, commit
 voice-annotation resolver's named-natural-region lookup (`src/data/naturalEarthRegions.js`),
 so "outline the Alps" draws the real range polygon offline.
 
-Curation (provenance in each file's `meta` header): named features only, outer rings only,
+The same source revision's `ne_10m_populated_places` theme is curated into
+`cities.json`: 7,342 valid named point records with coordinates rounded to five
+decimal places and only the display name, population, capital status, label
+rank and Natural Earth `MIN_ZOOM` retained. The City Labels layer uses that
+cartographic zoom rank plus the current viewport to publish a bounded cohort;
+it is a generalized reference map, not a live or complete municipal registry.
+
+Region curation (provenance in each file's `meta` header): named features only, outer rings only,
 Douglas-Peucker simplified at ~0.01° with coordinates rounded to 3 decimals, sub-20 km²
 MultiPolygon crumbs and zero-area sliver artifacts dropped (7.3 MB source → 2.5 MB pack).
 

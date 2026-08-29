@@ -37,6 +37,22 @@ test('ham actions normalize local-model arguments through the real action runner
   assert.equal(dataManager.isEnabled('ham-radio'), true);
 });
 
+test('city-name aliases enable the real city-label layer', async () => {
+  globalThis.window = globalThis.window || { clearTimeout, setTimeout };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  const dataManager = new DataLayerManager(viewer);
+  dataManager.register({
+    id: 'city-labels', name: 'City Labels', init() {}, enable() {}, disable() {},
+    update() {}, updateInterval: -1,
+  });
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  for (const phrase of ['city names', 'city labels', 'place labels', 'map labels']) {
+    const result = await runner('set_layer_visibility', { layerId: phrase, enabled: true });
+    assert.equal(result.ok, true, phrase);
+    assert.equal(result.layerId, 'city-labels');
+  }
+});
+
 test('track_entity narration names aircraft callsign → registration → icao24', () => {
   const found = { callsign: 'SWA696', registration: 'N123AB', icao24: 'ae1fa4' };
   assert.equal(formatTrackedEntityLabel(found, 'q'), 'SWA696');

@@ -5,6 +5,7 @@ import { DataLayerManager } from './data/manager.js';
 import flightsLayer from './data/flights.js';
 import militaryFlightsLayer from './data/militaryFlights.js';
 import earthquakesLayer from './data/earthquakes.js';
+import cityLabelsLayer from './data/cityLabels.js';
 import satellitesLayer from './data/satellites.js';
 import hamRadioLayer from './data/hamRadio.js';
 import rocketLaunchesLayer from './data/rocketLaunches.js';
@@ -240,6 +241,7 @@ async function init() {
     dataManager.register(flightsLayer);
     dataManager.register(militaryFlightsLayer);
     dataManager.register(earthquakesLayer);
+    dataManager.register(cityLabelsLayer);
     dataManager.register(satellitesLayer);
     dataManager.register(hamRadioLayer);
     dataManager.register(rocketLaunchesLayer);

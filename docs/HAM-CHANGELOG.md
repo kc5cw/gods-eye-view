@@ -1,5 +1,11 @@
 # Ham Radio edition changelog
 
+## 0.4.0 — 2026-08-28
+
+- Adds a token-free City Labels data layer over every map stack, backed by a compact public-domain Natural Earth populated-places pack.
+- Routes “add/show city names,” “city labels,” “place labels,” and “map labels” voice requests to that real overlay instead of the unavailable Bing Labels stack.
+- Recalculates the bounded label cohort after camera movement using the current viewport and Natural Earth's cartographic zoom ranks.
+
 ## 0.3.1 — 2026-08-28
 
 - Keeps the Ham Radio layer and default grey line active without automatically opening panel chrome during startup.
