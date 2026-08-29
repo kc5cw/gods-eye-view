@@ -3,7 +3,7 @@
 <img src="public/logo.svg" width="130" alt="God's Eye View eye and globe logo">
 
 # God's Eye View
-### HAM RADIO v<!-- HAM_VERSION -->0.4.0<!-- /HAM_VERSION -->
+### HAM RADIO v<!-- HAM_VERSION -->0.5.0<!-- /HAM_VERSION -->
 
 **Your callsign. Your station. Your next satellite pass.**
 
@@ -32,7 +32,7 @@ An independent amateur-radio-focused edition of [Bilawal Sidhu's God's Eye View]
 |---|---|
 | Ham pass planning | Next ten qualifying passes, AOS/peak/LOS, useful windows, sky plot, true azimuth/elevation, range, radio modes, Doppler and CSV export |
 | PSK Reporter | First-launch callsign/QTH prompt, recent reported TX/RX endpoints and geodesic paths; five-minute source-respecting cache |
-| City labels | Say “add city names” to place token-free Natural Earth labels over Google 3D without changing the basemap |
+| Reference map | Country/state boundaries and labels are on by default; Natural Earth world cities plus all Census 2025 U.S. places progressively appear by importance and zoom |
 | Callsign workspaces | Up to 20 browser-local profiles; autosave; separate station, layer, map and display settings |
 | Satellite time | Locked Zulu counter; wheel/interval steps, pause/play at 1×, UTC entry, live reset; predicted position/footprint synchronization |
 | Orbital freshness | Automatic refresh/cache health, epoch-based age, >24-hour banner and per-tab-session dismissal |
@@ -87,6 +87,7 @@ Use buttons first. For speech, configure either the original cloud Realtime path
 - [Grey line](docs/ham-grey-line.md) · [Orbital freshness](docs/orbital-freshness.md)
 - [Webb and SpaceX data](docs/space-explorer.md) · [Geography and footprints](docs/geography-and-ground-tracks.md)
 - [Installation](docs/INSTALL-HAM.md) · [Profiles](docs/callsign-profiles.md)
+- [Map labels, Census places and private USPS staging](docs/map-reference.md) · [USPS importer](docs/usps-city-import.md)
 - [Upstream merge/cherry-pick workflow](docs/UPSTREAM.md)
 - [Contributing](CONTRIBUTING.md) · [Testing](TESTING.md) · [Ham release notes](docs/HAM-CHANGELOG.md)
 

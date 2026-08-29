@@ -1,7 +1,7 @@
 {
   "name": "gods-eye-view",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "God's Eye View — Ham Radio edition: satellite passes, PSK Reporter, callsign profiles, Zulu timeline, footprints, grey line and optional local voice.",
   "type": "module",
   "license": "MIT",
@@ -42,7 +42,10 @@
     "check:publication": "node scripts/check-publication.mjs",
     "docs:version": "node scripts/sync-doc-version.mjs",
     "test:track": "node scripts/track-regression.mjs",
-    "qa:map-source-tray": "node scripts/qa-map-source-tray.mjs"
+    "qa:map-source-tray": "node scripts/qa-map-source-tray.mjs",
+    "data:build-us-places": "node scripts/build-census-place-pack.mjs",
+    "data:build-map-reference": "node scripts/build-map-reference-pack.mjs",
+    "data:stage-usps": "node scripts/import-usps-city-state.mjs"
   },
   "dependencies": {
     "@mapbox/vector-tile": "^3.0.0",

@@ -1,5 +1,11 @@
 # Ham Radio edition changelog
 
+## 0.5.0 — 2026-08-28
+
+- Enables country/state boundaries and labels by default from a compact, pinned Natural Earth 1:50m pack.
+- Adds all 32,350 Census 2025 U.S. places, ranked by Vintage 2025 population so cities become progressively denser with zoom; Castle Rock, Colorado is included.
+- Adds reproducible data builders, in-app attribution, voice aliases, documentation, and a Git-ignored staging importer for licensed USPS City State aliases.
+
 ## 0.4.0 — 2026-08-28
 
 - Adds a token-free City Labels data layer over every map stack, backed by a compact public-domain Natural Earth populated-places pack.

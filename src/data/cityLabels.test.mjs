@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   cityLabelZoomForHeight,
   createCityLabelsLayer,
+  mergeCityRows,
   selectCityLabelRecords,
 } from './cityLabels.js';
 
@@ -27,6 +28,24 @@ test('bundled Natural Earth pack is bounded and carries exact provenance', async
     ['Denver', -104.98596, 39.74113],
   );
   assert.ok(pack.cities.every((row) => String(row[0]).trim().length > 0));
+});
+
+test('bundled Census pack includes Castle Rock with current population rank', async () => {
+  const file = new URL('./local_data/census/us_places.json', import.meta.url);
+  const raw = await readFile(file, 'utf8');
+  const pack = JSON.parse(raw);
+  assert.ok(raw.length < 2_500_000);
+  assert.equal(pack.cities.length, 32350);
+  assert.deepEqual(pack.cities.find((row) => row[0] === 'Castle Rock' && row[7] === 'CO'), [
+    'Castle Rock', -104.852922, 39.376194, 83815, 6.5, 7, 0, 'CO', '0812415',
+  ]);
+});
+
+test('joined place packs prefer richer later rows without delaying display', () => {
+  assert.deepEqual(mergeCityRows(
+    [['Denver', -104.98, 39.74, 700000, 3.7, 1, 1]],
+    [['Denver', -104.99, 39.75, 729000, 5.5, 2, 1, 'CO', '0820000']],
+  ), [['Denver', -104.99, 39.75, 729000, 3.7, 2, 1, 'CO', '0820000']]);
 });
 
 test('label zoom increases as the camera approaches the ground', () => {

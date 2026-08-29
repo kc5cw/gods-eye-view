@@ -18,6 +18,35 @@ const DEFAULT_OVERLAY_HOST = Object.freeze({
 
 let cityPackPromise = null;
 
+function cityMergeKey(row) {
+  if (!Array.isArray(row)) return '';
+  const name = String(row[0] || '').normalize('NFKD').replace(/[^a-z0-9]+/gi, '').toLowerCase();
+  const lon = Math.round((Number(row[1]) || 0) * 4);
+  const lat = Math.round((Number(row[2]) || 0) * 4);
+  return `${name}:${lon}:${lat}`;
+}
+
+/** Merge cartographic and Census/private place rows without double labels. */
+export function mergeCityRows(...collections) {
+  const merged = new Map();
+  for (const rows of collections) {
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const key = cityMergeKey(row);
+      if (!key) continue;
+      const existing = merged.get(key);
+      if (!existing) merged.set(key, row);
+      else {
+        // Later packs are more locally specific. Preserve the earliest zoom so
+        // adding richer population/name metadata can never hide a known city.
+        const replacement = [...row];
+        replacement[4] = Math.min(Number(existing[4]) || 12, Number(row[4]) || 12);
+        merged.set(key, replacement);
+      }
+    }
+  }
+  return [...merged.values()];
+}
+
 async function loadBundledCities() {
   if (!cityPackPromise) {
     cityPackPromise = (async () => {
@@ -25,11 +54,22 @@ async function loadBundledCities() {
         && typeof window === 'undefined';
       if (isNode) {
         const { readFile } = await import(/* @vite-ignore */ 'node:fs/promises');
-        const file = new URL('./local_data/natural_earth/cities.json', import.meta.url);
-        return JSON.parse(await readFile(file, 'utf8')).cities || [];
+        const naturalEarthFile = new URL('./local_data/natural_earth/cities.json', import.meta.url);
+        const censusFile = new URL('./local_data/census/us_places.json', import.meta.url);
+        const [naturalEarth, census] = await Promise.all([
+          readFile(naturalEarthFile, 'utf8').then(JSON.parse),
+          readFile(censusFile, 'utf8').then(JSON.parse),
+        ]);
+        return mergeCityRows(naturalEarth.cities, census.cities);
       }
-      const module = await import('./local_data/natural_earth/cities.json');
-      return (module.default || module).cities || [];
+      const [naturalModule, censusModule] = await Promise.all([
+        import('./local_data/natural_earth/cities.json'),
+        import('./local_data/census/us_places.json'),
+      ]);
+      return mergeCityRows(
+        (naturalModule.default || naturalModule).cities,
+        (censusModule.default || censusModule).cities,
+      );
     })().catch((error) => {
       cityPackPromise = null;
       throw error;
@@ -71,8 +111,8 @@ function unpackCity(row) {
 }
 
 /**
- * Select a bounded, viewport-relevant city cohort from the Natural Earth pack.
- * The pack's own cartographic MIN_ZOOM is authoritative; population/capital
+ * Select a bounded, viewport-relevant city cohort from the joined place pack.
+ * Each source pack's cartographic MIN_ZOOM is authoritative; population/capital
  * status only break ties after a place becomes eligible.
  */
 export function selectCityLabelRecords(rows, {
@@ -179,7 +219,7 @@ export function createCityLabelsLayer({
     id: CITY_LABELS_LAYER_ID,
     name: 'City Labels',
     icon: '🏙️',
-    source: 'Natural Earth',
+    source: 'Natural Earth + U.S. Census',
     updateInterval: -1,
     init(nextViewer) {
       viewer = nextViewer;

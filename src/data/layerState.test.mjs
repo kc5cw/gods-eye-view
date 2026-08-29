@@ -156,8 +156,8 @@ function encode(state) {
 
 test('production registry is exact, canonical, and rejects incomplete contracts', async () => {
   assert.equal(validateLayerStateRegistry(), true);
-  assert.equal(REGISTERED_LAYER_IDS.length, 18);
-  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 18);
+  assert.equal(REGISTERED_LAYER_IDS.length, 19);
+  assert.equal(new Set(REGISTERED_LAYER_IDS).size, 19);
   assert.deepEqual(REGISTERED_LAYER_IDS, [...REGISTERED_LAYER_IDS].sort());
   assert.throws(
     () => validateLayerStateRegistry([...LAYER_STATE_REGISTRY, LAYER_STATE_REGISTRY[0]]),
@@ -332,18 +332,14 @@ test('compact URL omits absent-meaning option state and still resolves to it', (
   assert.deepEqual(roundTrip.options.satellites.selectedSatTrackingId, null);
 });
 
-test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, and the rail agree', async () => {
+test('a fresh boot restores default reference layers and starts 3D aircraft ON in proximity', async () => {
   // Product invariant 2026-08-22: the DISPLAY-rail 3D toggle defaults ON with mode
   // `proximity`, because proximity is itself the budget — models materialize only
   // below the fleet altitude ceiling and only for the nearest MODEL_MAX in view,
   // so "on" costs nothing at globe scale and `all` stays a deliberate opt-in.
   //
-  // The reason this is one test rather than four is the early return in `start()`
-  // below: with no share payload and no stored state, restoration NEVER RUNS, so
-  // nothing pushes the codec default into the layers. Four independent
-  // initializers decide what a first-run operator actually sees, and changing any
-  // one alone ships a lit button over an unarmed layer, or an armed layer under a
-  // dark button. Pinning them together is what makes "state and UI agree" a fact.
+  // Reference labels/boundaries are real default data layers, so fresh startup
+  // runs the same passive restore lane used by saved/share state.
   const defaults = createDefaultLayerState().options.flights;
   assert.equal(defaults.models3d, true, 'the durable default is 3D ON');
   assert.equal(defaults.models3dMode, 'proximity', 'and proximity, never all');
@@ -358,8 +354,11 @@ test('a fresh boot starts 3D aircraft ON in proximity — codec, both layers, an
   assert.equal(coordinator.source, 'defaults');
   assert.equal(coordinator.getDurableState().options.flights.models3d, true);
   assert.equal(coordinator.getDurableState().options.flights.models3dMode, 'proximity');
-  assert.deepEqual(paramsCalls, [],
-    'a fresh boot restores nothing — which is exactly why the module initializers below must match');
+  assert.deepEqual(paramsCalls, [
+    { models3d: true, models3dMode: 'proximity', selectedFlightsTrackingId: null, selectedMilitaryTrackingId: null },
+    { models3d: true, models3dMode: 'proximity', selectedFlightsTrackingId: null, selectedMilitaryTrackingId: null },
+  ]);
+  assert.deepEqual([...manager.getEnabledLayerIds()].sort(), ['city-labels', 'map-reference']);
   coordinator.destroy();
 
   // The other three surfaces, read from source, because each is the literal a
@@ -649,6 +648,7 @@ test('share payload wins over local, passive restore writes nothing, and explici
   const share = shareSink();
   const coordinator = new LayerStateCoordinator(manager, share, { storage });
   const explicitEmpty = createDefaultLayerState();
+  explicitEmpty.enabledLayerIds = [];
   await coordinator.start({ shareLayerState: explicitEmpty });
 
   assert.equal(coordinator.source, 'share');

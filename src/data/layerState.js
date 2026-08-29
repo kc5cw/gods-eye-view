@@ -28,6 +28,7 @@ export const LAYER_STATE_STORAGE_KEY = 'gev:layer-state:v2';
 export const LAYER_RESTORE_ORIGINS = Object.freeze({
   share: 'share-restore',
   local: 'local-restore',
+  defaults: 'default-restore',
 });
 
 const RADIO_FILTER_CODES = Object.freeze({
@@ -291,6 +292,7 @@ export const LAYER_STATE_REGISTRY = Object.freeze([
   Object.freeze({ id: 'local-dams', token: 'q', disposition: 'enabled-only' }),
   Object.freeze({ id: 'local-datacenters', token: 'd', disposition: 'enabled-only' }),
   Object.freeze({ id: 'local-firms', token: 'w', disposition: 'enabled-only' }),
+  Object.freeze({ id: 'map-reference', token: 'k', disposition: 'enabled-only' }),
   Object.freeze({ id: 'military', token: 'm', disposition: 'enabled+mirrored-options', optionOwner: 'flights' }),
   Object.freeze({ id: 'military-awareness', token: 'g', disposition: 'enabled-only' }),
   Object.freeze({ id: 'military-installations', token: 'i', disposition: 'enabled-only' }),
@@ -367,7 +369,7 @@ validateLayerStateRegistry();
 export function createDefaultLayerState() {
   return {
     version: LAYER_STATE_VERSION,
-    enabledLayerIds: [],
+    enabledLayerIds: ['city-labels', 'map-reference'],
     options: Object.fromEntries(OPTION_OWNER_IDS.map((ownerId) => [
       ownerId,
       defaultsForOwner(ownerId),
@@ -597,14 +599,21 @@ export class LayerStateCoordinator {
       // the exact legacy default-layer behavior. It must not inherit an
       // unrelated recipient's saved local layer preferences.
       this._source = 'legacy-share';
+      selected = normalizeLayerState({
+        ...createDefaultLayerState(),
+        enabledLayerIds: [],
+      });
     }
     this._durableState = selected || createDefaultLayerState();
     this.shareLinkManager?.setLayerStateProvider?.(() => this.getDurableState());
     this.shareLinkManager?.onLayerStateChange?.();
     this._notifyDurableState();
-    if (!selected) return this.restorePromise;
     this.restorePromise = this._restoreSelectedState(
-      this._source === 'share' ? LAYER_RESTORE_ORIGINS.share : LAYER_RESTORE_ORIGINS.local,
+      this._source === 'share'
+        ? LAYER_RESTORE_ORIGINS.share
+        : this._source === 'local'
+          ? LAYER_RESTORE_ORIGINS.local
+          : LAYER_RESTORE_ORIGINS.defaults,
     );
     return this.restorePromise;
   }

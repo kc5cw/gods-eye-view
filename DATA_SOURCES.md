@@ -112,7 +112,22 @@ The same source revision's `ne_10m_populated_places` theme is curated into
 decimal places and only the display name, population, capital status, label
 rank and Natural Earth `MIN_ZOOM` retained. The City Labels layer uses that
 cartographic zoom rank plus the current viewport to publish a bounded cohort;
-it is a generalized reference map, not a live or complete municipal registry.
+it is a generalized world reference map. `map_reference.json` adds the pinned
+Natural Earth 1:50m country and state/province boundaries and label anchors,
+simplified to 0.02 degrees and rounded to 0.001 degrees for interactive use.
+
+`census/us_places.json` supplements it with all 32,350 records in the U.S.
+Census Bureau 2025 national place Gazetteer and ranks them with the Census
+Vintage 2025 `POPESTIMATE2025` value. This is why locally important U.S. places
+such as Castle Rock appear as the camera approaches. The reproducible builders
+are `scripts/build-map-reference-pack.mjs` and `scripts/build-census-place-pack.mjs`.
+Census source files: https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2025.html
+and https://www.census.gov/data/tables/time-series/demo/popest/2020s-total-cities-and-towns.html.
+
+USPS City State Product records are licensed/encrypted mailing data, not public
+geometry, and are not included. A license holder may stage a Git-ignored private
+normalized pack with `scripts/import-usps-city-state.mjs`; the public app never
+serves that file. See `docs/usps-city-import.md`.
 
 Region curation (provenance in each file's `meta` header): named features only, outer rings only,
 Douglas-Peucker simplified at ~0.01° with coordinates rounded to 3 decimals, sub-20 km²

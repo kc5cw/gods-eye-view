@@ -160,7 +160,14 @@ export const DATA_CREDITS = [
     key: 'city-labels',
     html:
       'City labels: <a href="https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-populated-places/" target="_blank" rel="noopener">Natural Earth populated places</a> ' +
-      '(public domain; names and importance ranks are generalized for cartographic display)',
+      '(public domain) + <a href="https://www.census.gov/geographies/reference-files/time-series/geo/gazetteer-files.2025.html" target="_blank" rel="noopener">U.S. Census 2025 Gazetteer</a> ' +
+      'and Vintage 2025 population estimates (public U.S. government data)',
+  },
+  {
+    key: 'map-reference',
+    html:
+      'Country/state boundaries and labels: <a href="https://www.naturalearthdata.com/downloads/50m-cultural-vectors/" target="_blank" rel="noopener">Natural Earth 1:50m cultural vectors</a> ' +
+      '(public domain; generalized cartographic boundaries)',
   },
   {
     key: 'reearth-terrain',
