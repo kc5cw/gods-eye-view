@@ -1,5 +1,11 @@
 # Ham Radio edition changelog
 
+## 0.5.2 — 2026-09-12
+
+- Resolves exact U.S. city searches locally from the bundled Census place pack, including city/state disambiguation such as Castle Rock, CO.
+- Resolves globally important exact city names from the bundled Natural Earth pack before using an optional network geocoder.
+- Keeps typed and voice-driven city navigation working when the map key has Map Tiles enabled but not the separate Google Geocoding API.
+
 ## 0.5.0 — 2026-08-28
 
 - Enables country/state boundaries and labels by default from a compact, pinned Natural Earth 1:50m pack.

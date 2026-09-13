@@ -95,6 +95,26 @@ test('parks / lakes / campuses frame as area-overview, not precise-place', () =>
   assert.equal(geocodeNavigationMode(['airport']), 'area-overview');
 });
 
+test('bundled Census city search works without Google Geocoding API', async () => {
+  const viewer = stubViewer();
+  const priorWindow = globalThis.window;
+  const priorFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.window = {};
+  globalThis.fetch = async () => { networkCalls++; throw new Error('network must not be used'); };
+  try {
+    const destination = await searchAndFlyTo(viewer, 'Castle Rock, CO');
+    assert.equal(destination.label, 'Castle Rock, CO, USA');
+    assert.equal(destination.navigationMode, 'city-overview');
+    assert.equal(networkCalls, 0);
+    assert.equal(viewer.flights.length, 1);
+  } finally {
+    globalThis.fetch = priorFetch;
+    if (priorWindow === undefined) delete globalThis.window;
+    else globalThis.window = priorWindow;
+  }
+});
+
 test('streets frame as street-corridor (rootcause doc §3 — Sixth Street)', () => {
   assert.equal(geocodeNavigationMode(['route']), 'street-corridor');
   assert.equal(geocodeNavigationMode(['intersection']), 'street-corridor');
