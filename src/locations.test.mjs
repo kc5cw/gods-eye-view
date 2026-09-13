@@ -115,6 +115,42 @@ test('bundled Census city search works without Google Geocoding API', async () =
   }
 });
 
+test('bundled state search uses Natural Earth instead of Google Geocoding API', async () => {
+  const viewer = stubViewer();
+  const priorWindow = globalThis.window;
+  const priorFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.window = {};
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (!String(url).startsWith('/api/geography/boundary?')) throw new Error('Google must not be called');
+    return {
+      ok: true,
+      json: async () => ({
+        matched: true,
+        label: 'Arkansas, United States of America',
+        kind: 'state',
+        source: 'Natural Earth',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[[-94.6, 33], [-89.6, 33], [-89.6, 36.5], [-94.6, 36.5], [-94.6, 33]]],
+        },
+      }),
+    };
+  };
+  try {
+    const destination = await searchAndFlyTo(viewer, 'Arkansas');
+    assert.equal(destination.label, 'Arkansas, United States of America');
+    assert.equal(destination.navigationMode, 'region-overview');
+    assert.equal(calls.length, 1);
+    assert.equal(viewer.flights.length, 1);
+  } finally {
+    globalThis.fetch = priorFetch;
+    if (priorWindow === undefined) delete globalThis.window;
+    else globalThis.window = priorWindow;
+  }
+});
+
 test('streets frame as street-corridor (rootcause doc §3 — Sixth Street)', () => {
   assert.equal(geocodeNavigationMode(['route']), 'street-corridor');
   assert.equal(geocodeNavigationMode(['intersection']), 'street-corridor');

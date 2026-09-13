@@ -1,6 +1,6 @@
 import * as Cesium from 'cesium';
 import { viewportBias, placesNearViewRecovery } from './annotations/annotationResolver.js';
-import { resolveLocalCity } from './data/localPlaceSearch.js';
+import { resolveLocalBoundary, resolveLocalCity } from './data/localPlaceSearch.js';
 
 /**
  * Points of Interest per city.
@@ -360,6 +360,7 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
     latitude: Number.isFinite(camera?.latitude) ? Cesium.Math.toDegrees(camera.latitude) : null,
     longitude: Number.isFinite(camera?.longitude) ? Cesium.Math.toDegrees(camera.longitude) : null,
   });
+  if (!result) result = await resolveLocalBoundary(query);
   const resolvedLocally = Boolean(result);
   if (!result) {
     const apiKey = window.__GOOGLE_MAPS_API_KEY__ || import.meta.env.GOOGLE_MAPS_API_KEY;

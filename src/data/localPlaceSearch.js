@@ -45,6 +45,8 @@ const STATE_NAMES = Object.freeze({
 });
 
 const STATE_CODES = new Set(Object.values(STATE_NAMES));
+const STATE_CODE_NAMES = new Map(Object.entries(STATE_NAMES).map(([name, code]) => [code, name]));
+const CONTINENTS = new Set(['africa', 'antarctica', 'asia', 'europe', 'north america', 'south america', 'oceania']);
 
 function normalize(value) {
   return String(value || '')
@@ -60,6 +62,30 @@ function stateCode(value) {
   if (STATE_NAMES[normalized]) return STATE_NAMES[normalized];
   const upper = normalized.toUpperCase();
   return STATE_CODES.has(upper) ? upper : null;
+}
+
+function titleCase(value) {
+  return String(value || '').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+/** Identify explicit administrative asks while keeping the default lookup broad. */
+export function localBoundaryQuery(query) {
+  const raw = String(query || '').trim();
+  if (!raw || /\d/.test(raw)) return null;
+  const withoutArticle = raw.replace(/^the\s+/i, '');
+  const explicit = /^(state|country|territory|continent|province)\s+(?:of\s+)?(.+)$/i.exec(withoutArticle);
+  if (explicit) {
+    const requested = explicit[1].toLowerCase();
+    return {
+      name: explicit[2].trim(),
+      kind: requested === 'province' ? 'state' : requested,
+    };
+  }
+  const code = stateCode(withoutArticle);
+  if (code) return { name: titleCase(STATE_CODE_NAMES.get(code)), kind: 'state' };
+  const normalized = normalize(withoutArticle);
+  if (CONTINENTS.has(normalized)) return { name: titleCase(normalized), kind: 'continent' };
+  return { name: withoutArticle, kind: 'auto' };
 }
 
 /** Parse exact city asks without mistaking a street address for a city name. */
@@ -142,4 +168,83 @@ export async function resolveLocalCity(query, { latitude = null, longitude = nul
     return distanceScore(a, latitude, longitude) - distanceScore(b, latitude, longitude);
   });
   return localCityResult(matches[0]);
+}
+
+function longitudeBounds(longitudes) {
+  const values = [...new Set(longitudes.map((value) => ((value % 360) + 360) % 360))].sort((a, b) => a - b);
+  if (!values.length) return null;
+  if (values.length === 1) return { west: values[0], east: values[0], center: values[0] };
+  let largestGap = -1;
+  let gapIndex = 0;
+  for (let i = 0; i < values.length; i++) {
+    const next = i === values.length - 1 ? values[0] + 360 : values[i + 1];
+    const gap = next - values[i];
+    if (gap > largestGap) { largestGap = gap; gapIndex = i; }
+  }
+  const start = values[(gapIndex + 1) % values.length];
+  let end = values[gapIndex];
+  if (end < start) end += 360;
+  const signed = (value) => {
+    const wrapped = ((value + 180) % 360 + 360) % 360 - 180;
+    return Object.is(wrapped, -0) ? 0 : wrapped;
+  };
+  return { west: signed(start), east: signed(end), center: signed((start + end) / 2) };
+}
+
+/** Derive a dateline-safe framing box from a bundled GeoJSON boundary. */
+export function boundaryViewport(geometry) {
+  const latitudes = [];
+  const longitudes = [];
+  const visit = (value) => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && Number.isFinite(value[0]) && Number.isFinite(value[1])) {
+      longitudes.push(Number(value[0]));
+      latitudes.push(Number(value[1]));
+      return;
+    }
+    for (const child of value) visit(child);
+  };
+  visit(geometry?.coordinates);
+  const lon = longitudeBounds(longitudes);
+  if (!lon || !latitudes.length) return null;
+  const south = Math.min(...latitudes);
+  const north = Math.max(...latitudes);
+  if (![south, north].every(Number.isFinite) || south >= north) return null;
+  return {
+    center: { lat: (south + north) / 2, lng: lon.center },
+    viewport: {
+      southwest: { lat: south, lng: lon.west },
+      northeast: { lat: north, lng: lon.east },
+    },
+  };
+}
+
+/** Resolve states, countries, territories and continents from the server's bundled Natural Earth pack. */
+export async function resolveLocalBoundary(query, { fetchImpl = globalThis.fetch } = {}) {
+  const parsed = localBoundaryQuery(query);
+  if (!parsed || typeof fetchImpl !== 'function') return null;
+  try {
+    const params = new URLSearchParams({ name: parsed.name, kind: parsed.kind });
+    const response = await fetchImpl(`/api/geography/boundary?${params}`);
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (!data?.matched || !data.geometry) return null;
+    const frame = boundaryViewport(data.geometry);
+    if (!frame) return null;
+    const regionType = data.kind === 'country' || data.kind === 'continent'
+      ? 'country'
+      : 'administrative_area_level_1';
+    return {
+      formatted_address: data.label || parsed.name,
+      types: [regionType, 'political'],
+      geometry: {
+        location: frame.center,
+        viewport: frame.viewport,
+        bounds: frame.viewport,
+      },
+      source: data.source || 'Natural Earth',
+    };
+  } catch {
+    return null;
+  }
 }

@@ -1,5 +1,11 @@
 # Ham Radio edition changelog
 
+## 0.5.3 — 2026-09-12
+
+- Extends private bundled-data Location search to U.S. states, countries, territories and continents.
+- Frames administrative results from their real Natural Earth boundaries without requiring Google Geocoding API access.
+- Recognizes state names, postal abbreviations and explicit phrases such as “state of Arkansas” or “country of Georgia.”
+
 ## 0.5.2 — 2026-09-12
 
 - Resolves exact U.S. city searches locally from the bundled Census place pack, including city/state disambiguation such as Castle Rock, CO.
