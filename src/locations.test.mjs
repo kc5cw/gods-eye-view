@@ -57,7 +57,11 @@ async function runSearch(viewer, options, { result = AUSTIN_RESULT, query = 'aus
   const hadWindow = Object.hasOwn(globalThis, 'window');
   const priorWindow = globalThis.window;
   const priorFetch = globalThis.fetch;
-  globalThis.window = { __GOOGLE_MAPS_API_KEY__: 'test-key' };
+  globalThis.window = {
+    __GOOGLE_MAPS_API_KEY__: 'test-key',
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
   globalThis.fetch = async () => ({
     json: async () => ({ status: 'OK', results: [result] }),
   });
@@ -95,18 +99,21 @@ test('parks / lakes / campuses frame as area-overview, not precise-place', () =>
   assert.equal(geocodeNavigationMode(['airport']), 'area-overview');
 });
 
-test('bundled Census city search works without Google Geocoding API', async () => {
+test('bundled Census city search is the offline fallback when Google is unavailable', async () => {
   const viewer = stubViewer();
   const priorWindow = globalThis.window;
   const priorFetch = globalThis.fetch;
   let networkCalls = 0;
-  globalThis.window = {};
-  globalThis.fetch = async () => { networkCalls++; throw new Error('network must not be used'); };
+  globalThis.window = { __GOOGLE_MAPS_API_KEY__: 'test-key' };
+  globalThis.fetch = async () => {
+    networkCalls++;
+    throw new Error('offline');
+  };
   try {
     const destination = await searchAndFlyTo(viewer, 'Castle Rock, CO');
     assert.equal(destination.label, 'Castle Rock, CO, USA');
     assert.equal(destination.navigationMode, 'city-overview');
-    assert.equal(networkCalls, 0);
+    assert.equal(networkCalls, 1);
     assert.equal(viewer.flights.length, 1);
   } finally {
     globalThis.fetch = priorFetch;
@@ -115,15 +122,18 @@ test('bundled Census city search works without Google Geocoding API', async () =
   }
 });
 
-test('bundled state search uses Natural Earth instead of Google Geocoding API', async () => {
+test('bundled state search falls back to Natural Earth after a Google miss', async () => {
   const viewer = stubViewer();
   const priorWindow = globalThis.window;
   const priorFetch = globalThis.fetch;
   const calls = [];
-  globalThis.window = {};
+  globalThis.window = { __GOOGLE_MAPS_API_KEY__: 'test-key' };
   globalThis.fetch = async (url) => {
     calls.push(String(url));
-    if (!String(url).startsWith('/api/geography/boundary?')) throw new Error('Google must not be called');
+    if (String(url).startsWith('https://maps.googleapis.com/maps/api/geocode/json?')) {
+      return { ok: true, json: async () => ({ status: 'ZERO_RESULTS', results: [] }) };
+    }
+    if (!String(url).startsWith('/api/geography/boundary?')) throw new Error('unexpected request');
     return {
       ok: true,
       json: async () => ({
@@ -142,7 +152,56 @@ test('bundled state search uses Natural Earth instead of Google Geocoding API', 
     const destination = await searchAndFlyTo(viewer, 'Arkansas');
     assert.equal(destination.label, 'Arkansas, United States of America');
     assert.equal(destination.navigationMode, 'region-overview');
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /^https:\/\/maps\.googleapis\.com\/maps\/api\/geocode\/json\?/);
+    assert.match(calls[1], /^\/api\/geography\/boundary\?/);
+    assert.equal(viewer.flights.length, 1);
+  } finally {
+    globalThis.fetch = priorFetch;
+    if (priorWindow === undefined) delete globalThis.window;
+    else globalThis.window = priorWindow;
+  }
+});
+
+test('Google runs before offline packs and resolves a named VA medical center', async () => {
+  const viewer = stubViewer();
+  const priorWindow = globalThis.window;
+  const priorFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.window = {
+    __GOOGLE_MAPS_API_KEY__: 'test-key',
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).startsWith('https://maps.googleapis.com/maps/api/geocode/json?')) {
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'OK',
+          results: [{
+            formatted_address: 'Rocky Mountain Regional VA Medical Center, Aurora, CO, USA',
+            types: ['hospital', 'health', 'point_of_interest', 'establishment'],
+            geometry: { location: { lat: 39.7439, lng: -104.8304 } },
+          }],
+        }),
+      };
+    }
+    if (String(url).startsWith('/api/google/text-search?')) {
+      return { ok: true, json: async () => ({ places: [] }) };
+    }
+    if (String(url) === '/api/overpass') {
+      return { ok: true, json: async () => ({ elements: [] }) };
+    }
+    throw new Error(`unexpected request: ${url}`);
+  };
+  try {
+    const destination = await searchAndFlyTo(viewer, 'Rocky Mountain VA, Colorado');
+    assert.equal(destination.label, 'Rocky Mountain Regional VA Medical Center, Aurora, CO, USA');
+    assert.equal(destination.navigationMode, 'precise-place');
+    assert.match(calls[0], /^https:\/\/maps\.googleapis\.com\/maps\/api\/geocode\/json\?/);
+    assert.equal(calls.some((url) => url.startsWith('/api/geography/boundary?')), false);
     assert.equal(viewer.flights.length, 1);
   } finally {
     globalThis.fetch = priorFetch;

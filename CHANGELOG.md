@@ -3,6 +3,18 @@
 This changelog records public product changes. For the authoritative description
 of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+## [0.5.4] — 2026-09-15
+
+### Changed
+
+- Typed Location searches now use Google Geocoding first for complete online
+  address and point-of-interest coverage, including hospitals and other named
+  facilities.
+- A failed, unavailable, disabled, or timed-out Google lookup now falls back to
+  the bundled U.S. Census city and Natural Earth administrative datasets, so
+  supported city, state, country, territory, and continent navigation remains
+  available offline.
+
 ## [Unreleased] — 2026-08-24
 
 ### Added

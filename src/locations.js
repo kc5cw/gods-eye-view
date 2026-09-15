@@ -342,9 +342,40 @@ export function findPoiByName(query) {
 /** Distinguishes an authority veto from a genuine not-found result. */
 export const CANCELLED_SEARCH = Object.freeze({ cancelled: true });
 
+const GOOGLE_GEOCODE_TIMEOUT_MS = 5000;
+
 /**
- * Geocode a place name using Google Geocoding API, then fly there at a scale
- * appropriate to the request. Countries and cities use their viewport by
+ * Resolve a typed place with Google while keeping failure an ordinary miss.
+ * A short timeout is important here: when the laptop is offline, the bundled
+ * Census/Natural Earth fallback should become available promptly instead of
+ * waiting on the browser's much longer network timeout.
+ */
+async function googleGeocode(query, bias) {
+  const apiKey = globalThis.window?.__GOOGLE_MAPS_API_KEY__
+    || import.meta.env?.GOOGLE_MAPS_API_KEY;
+  if (!apiKey || typeof globalThis.fetch !== 'function') return null;
+
+  let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
+  if (bias) url += `&bounds=${bias}`;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timeout = controller
+    ? setTimeout(() => controller.abort(), GOOGLE_GEOCODE_TIMEOUT_MS)
+    : null;
+  try {
+    const response = await globalThis.fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (response?.ok === false) return null;
+    const data = await response.json();
+    return (data?.status === 'OK' && data.results?.length) ? data.results[0] : null;
+  } catch {
+    return null;
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+/**
+ * Geocode a place name with Google first, then fall back to the bundled offline
+ * Census/Natural Earth packs. Countries and cities use their viewport by
  * default; precise landmarks/buildings use close landmark framing.
  */
 export async function searchAndFlyTo(viewer, query, options = {}) {
@@ -355,21 +386,16 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   // "Sixth Street" spoken over Austin must prefer the Sixth Street on screen, not a
   // same-named road in another city (or the wrong end of town — the W 6th vs E 6th bug).
   const bias = viewportBias(viewer);
-  const camera = viewer?.camera?.positionCartographic;
-  let result = await resolveLocalCity(query, {
-    latitude: Number.isFinite(camera?.latitude) ? Cesium.Math.toDegrees(camera.latitude) : null,
-    longitude: Number.isFinite(camera?.longitude) ? Cesium.Math.toDegrees(camera.longitude) : null,
-  });
-  if (!result) result = await resolveLocalBoundary(query);
-  const resolvedLocally = Boolean(result);
+  let result = await googleGeocode(query, bias);
+  let resolvedLocally = false;
   if (!result) {
-    const apiKey = window.__GOOGLE_MAPS_API_KEY__ || import.meta.env.GOOGLE_MAPS_API_KEY;
-    if (!apiKey) throw new Error('No Google Maps API key available for geocoding');
-    let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
-    if (bias) url += `&bounds=${bias}`;
-    const response = await fetch(url);
-    const data = await response.json();
-    result = (data.status === 'OK' && data.results?.length) ? data.results[0] : null;
+    const camera = viewer?.camera?.positionCartographic;
+    result = await resolveLocalCity(query, {
+      latitude: Number.isFinite(camera?.latitude) ? Cesium.Math.toDegrees(camera.latitude) : null,
+      longitude: Number.isFinite(camera?.longitude) ? Cesium.Math.toDegrees(camera.longitude) : null,
+    });
+    if (!result) result = await resolveLocalBoundary(query);
+    resolvedLocally = Boolean(result);
   }
   let lat = result?.geometry.location.lat;
   let lng = result?.geometry.location.lng;
