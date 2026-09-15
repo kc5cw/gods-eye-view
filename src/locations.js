@@ -1,5 +1,5 @@
 import * as Cesium from 'cesium';
-import { viewportBias, placesNearViewRecovery } from './annotations/annotationResolver.js';
+import { placesNearViewRecovery } from './annotations/annotationResolver.js';
 import { resolveLocalBoundary, resolveLocalCity } from './data/localPlaceSearch.js';
 
 /**
@@ -342,30 +342,45 @@ export function findPoiByName(query) {
 /** Distinguishes an authority veto from a genuine not-found result. */
 export const CANCELLED_SEARCH = Object.freeze({ cancelled: true });
 
-const GOOGLE_GEOCODE_TIMEOUT_MS = 5000;
+const GOOGLE_PLACE_SEARCH_TIMEOUT_MS = 5000;
 
 /**
- * Resolve a typed place with Google while keeping failure an ordinary miss.
+ * Resolve a typed place with Google Places while keeping failure an ordinary miss.
+ * This goes through the same-origin server proxy so the Maps key stays out of
+ * browser requests and can retain its website restriction.
  * A short timeout is important here: when the laptop is offline, the bundled
  * Census/Natural Earth fallback should become available promptly instead of
  * waiting on the browser's much longer network timeout.
  */
-async function googleGeocode(query, bias) {
-  const apiKey = globalThis.window?.__GOOGLE_MAPS_API_KEY__
-    || import.meta.env?.GOOGLE_MAPS_API_KEY;
-  if (!apiKey || typeof globalThis.fetch !== 'function') return null;
-
-  let url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&key=${apiKey}`;
-  if (bias) url += `&bounds=${bias}`;
+async function googlePlaceSearch(query) {
+  if (typeof globalThis.fetch !== 'function') return null;
+  const params = new URLSearchParams({ q: String(query || '').trim() });
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const timeout = controller
-    ? setTimeout(() => controller.abort(), GOOGLE_GEOCODE_TIMEOUT_MS)
+    ? setTimeout(() => controller.abort(), GOOGLE_PLACE_SEARCH_TIMEOUT_MS)
     : null;
   try {
-    const response = await globalThis.fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (response?.ok === false) return null;
+    const response = await globalThis.fetch(
+      `/api/google/text-search?${params}`,
+      controller ? { signal: controller.signal } : undefined,
+    );
+    if (!response?.ok) return null;
     const data = await response.json();
-    return (data?.status === 'OK' && data.results?.length) ? data.results[0] : null;
+    const hit = Array.isArray(data?.places)
+      ? data.places.find((place) => Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude))
+      : null;
+    if (!hit) return null;
+    const viewport = placesViewportToBounds(hit.viewport);
+    return {
+      formatted_address: hit.name || hit.address || String(query),
+      types: Array.isArray(hit.types) ? hit.types : [],
+      geometry: {
+        location: { lat: hit.latitude, lng: hit.longitude },
+        viewport,
+        bounds: viewport,
+      },
+      source: 'Google Places',
+    };
   } catch {
     return null;
   } finally {
@@ -374,7 +389,7 @@ async function googleGeocode(query, bias) {
 }
 
 /**
- * Geocode a place name with Google first, then fall back to the bundled offline
+ * Resolve a place name with Google first, then fall back to the bundled offline
  * Census/Natural Earth packs. Countries and cities use their viewport by
  * default; precise landmarks/buildings use close landmark framing.
  */
@@ -382,11 +397,10 @@ export async function searchAndFlyTo(viewer, query, options = {}) {
   const beforeFly = typeof options.beforeFly === 'function' ? options.beforeFly : null;
   const mayFly = () => beforeFly === null || beforeFly() !== false;
 
-  // Viewport-biased geocode — the same bias annotationResolver's geocodePlace uses:
-  // "Sixth Street" spoken over Austin must prefer the Sixth Street on screen, not a
-  // same-named road in another city (or the wrong end of town — the W 6th vs E 6th bug).
-  const bias = viewportBias(viewer);
-  let result = await googleGeocode(query, bias);
+  // The first pass is a global Google Places lookup so full addresses and named
+  // POIs work anywhere. The near-view recovery below still protects ambiguous
+  // shorthand ("the Capitol", "Sixth Street") by preferring a credible nearby hit.
+  let result = await googlePlaceSearch(query);
   let resolvedLocally = false;
   if (!result) {
     const camera = viewer?.camera?.positionCartographic;

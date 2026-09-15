@@ -5267,6 +5267,7 @@ function googlePlacesContextProxy() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'Referer': process.env.GOOGLE_MAPS_REFERER || 'https://gods-eye.local:4173/',
             'X-Goog-Api-Key': apiKey,
             'X-Goog-FieldMask': [
               'places.id',
@@ -5367,13 +5368,16 @@ function googlePlacesContextProxy() {
 
       const requestUrl = new URL(req.url || '', 'http://localhost');
       const textQuery = String(requestUrl.searchParams.get('q') || '').trim();
-      const latitude = Number(requestUrl.searchParams.get('lat'));
-      const longitude = Number(requestUrl.searchParams.get('lon'));
+      const latitudeValue = requestUrl.searchParams.get('lat');
+      const longitudeValue = requestUrl.searchParams.get('lon');
+      const latitude = latitudeValue === null ? null : Number(latitudeValue);
+      const longitude = longitudeValue === null ? null : Number(longitudeValue);
+      const hasLocationBias = Number.isFinite(latitude) && Number.isFinite(longitude);
       const radiusM = Math.max(50, Math.min(50000, Number(requestUrl.searchParams.get('radiusM')) || 4000));
-      if (!textQuery || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      if (!textQuery || (Number.isFinite(latitude) !== Number.isFinite(longitude))) {
         res.statusCode = 400;
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ error: 'q, lat and lon are required', places: [] }));
+        res.end(JSON.stringify({ error: 'q is required; lat and lon must be supplied together', places: [] }));
         return;
       }
 
@@ -5382,6 +5386,7 @@ function googlePlacesContextProxy() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'Referer': process.env.GOOGLE_MAPS_REFERER || 'https://gods-eye.local:4173/',
             'X-Goog-Api-Key': apiKey,
             'X-Goog-FieldMask': [
               'places.id',
@@ -5395,12 +5400,12 @@ function googlePlacesContextProxy() {
           },
           body: JSON.stringify({
             textQuery,
-            locationBias: {
+            ...(hasLocationBias ? { locationBias: {
               circle: {
                 center: { latitude, longitude },
                 radius: radiusM,
               },
-            },
+            } } : {}),
             maxResultCount: 5,
           }),
         });
@@ -5427,7 +5432,9 @@ function googlePlacesContextProxy() {
               address: place.formattedAddress || null,
               latitude: placeLatitude,
               longitude: placeLongitude,
-              distanceM: approximateDistanceM(latitude, longitude, placeLatitude, placeLongitude),
+              distanceM: hasLocationBias
+                ? approximateDistanceM(latitude, longitude, placeLatitude, placeLongitude)
+                : null,
               primaryType: place.primaryType || null,
               types,
               viewport,

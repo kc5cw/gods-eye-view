@@ -3,6 +3,17 @@
 This changelog records public product changes. For the authoritative description
 of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+## [0.5.5] — 2026-09-15
+
+### Fixed
+
+- Google-first typed Location searches now use Places API (New) through the
+  same-origin application proxy. This supports addresses and named POIs while
+  keeping the Maps key out of browser requests and compatible with the key's
+  website restriction.
+- Global typed searches no longer inherit the current camera's location bias;
+  ambiguous shorthand still gets the existing bounded near-view recovery.
+
 ## [0.5.4] — 2026-09-15
 
 ### Changed
