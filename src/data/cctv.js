@@ -50,6 +50,7 @@ import { registerSpriteCollection, restoreSpriteOrder } from './spriteOrder.js';
 import {
   CCTV_ACTIVATION_RESULT,
   activateCctvCameraFromWorldClick,
+  requestCctvLivePlayback,
 } from '../cctvFocusRequest.js';
 import { bindTrackingClickGesture, isTrackingClickGesture } from './trackingClickGesture.js';
 import {
@@ -3671,6 +3672,10 @@ export function bindCctvWorldClickGesture(handler, onClick, options = {}) {
     if (!isTrackingClickGesture(gesture)) return;
     onClick(click);
   }, options);
+  const eventTypes = options.eventTypes || Cesium.ScreenSpaceEventType;
+  if (typeof options.onDoubleClick === 'function' && eventTypes.LEFT_DOUBLE_CLICK != null) {
+    handler.setInputAction(options.onDoubleClick, eventTypes.LEFT_DOUBLE_CLICK);
+  }
 }
 
 /**
@@ -4348,11 +4353,35 @@ const cctvLayer = {
     refreshHorizonCulling();
 
     _clickHandler = new Cesium.ScreenSpaceEventHandler(_viewer.scene.canvas);
+    let lastCctvClick = null;
+    const cameraPickAtPosition = (position) => {
+      const picked = _viewer.scene.pick(position);
+      const sceneCameraId = extractPickedCameraId(picked);
+      if (sceneCameraId) return { picked, cameraId: sceneCameraId, owned: true };
+      // Any identified non-CCTV scene object owns the pointer ahead of an
+      // overlapping painted CCTV card.
+      if (resolvePickId(picked) !== null) return { picked, cameraId: null, owned: true };
+      const cardId = _cctvOverlayHost.hitTest(
+        position?.x,
+        position?.y,
+        { sourceId: CCTV_OVERLAY_SOURCE_ID },
+      )?.entryId;
+      return {
+        picked,
+        cameraId: cardId && _recordById.has(cardId) ? cardId : null,
+        owned: false,
+      };
+    };
     bindCctvWorldClickGesture(_clickHandler, (click) => {
       if (!_enabled) return;
-      const picked = _viewer.scene.pick(click.position);
-      const cameraId = extractPickedCameraId(picked);
+      const { picked, cameraId, owned } = cameraPickAtPosition(click.position);
       if (cameraId) {
+        lastCctvClick = {
+          cameraId,
+          x: click.position?.x,
+          y: click.position?.y,
+          at: Date.now(),
+        };
         activateCctvCameraFromWorldClick(cameraId, setActiveCamera);
         return;
       }
@@ -4360,22 +4389,7 @@ const cctvLayer = {
       // register a shared pick predicate. This keeps selectable siblings ahead
       // of an overlapping CCTV card while ID-less globe/terrain/tile surfaces
       // remain eligible for true empty-space deselection.
-      const pickedId = resolvePickId(picked);
-      if (pickedId !== null) return;
-      // Item A (follow-up round 2): the scene pick found no camera — try the
-      // painted ambient cards. The cards canvas is pointer-events:none (this
-      // handler owns the events), so a click landing on a card's rect selects
-      // its camera exactly like a click on the icon. Cesium click positions
-      // and the recorded rects are both CSS px — direct comparison.
-      const cardId = _cctvOverlayHost.hitTest(
-        click.position.x,
-        click.position.y,
-        { sourceId: CCTV_OVERLAY_SOURCE_ID },
-      )?.entryId;
-      if (cardId && _recordById.has(cardId)) {
-        activateCctvCameraFromWorldClick(cardId, setActiveCamera);
-        return;
-      }
+      if (owned) return;
       if (cctvEmptyClickDeselects(picked, {
         activeCameraId: _activeCameraId,
         calibrationMode: _calibrationMode,
@@ -4387,6 +4401,23 @@ const cctvLayer = {
       // classifier owns MOUSE_MOVE too, so chain hover work through its seam
       // instead of replacing the travel accumulator's handler.
       onMouseMove: (movement) => handleHoverMove(movement?.endPosition),
+      onDoubleClick: (click) => {
+        if (!_enabled) return;
+        // Cesium normally emits the first single-click before the double-click;
+        // retain that selection as a fallback if the focus flight has already
+        // moved the icon away from the original screen pixel.
+        const pickedCameraId = cameraPickAtPosition(click.position).cameraId;
+        const recentClickMatches = lastCctvClick
+          && Date.now() - lastCctvClick.at <= 800
+          && Math.hypot(
+            Number(click.position?.x) - Number(lastCctvClick.x),
+            Number(click.position?.y) - Number(lastCctvClick.y),
+          ) <= 12;
+        const cameraId = pickedCameraId || (recentClickMatches ? lastCctvClick.cameraId : null);
+        if (!cameraId || !_recordById.has(cameraId)) return;
+        activateCctvCameraFromWorldClick(cameraId, setActiveCamera);
+        requestCctvLivePlayback(cameraId);
+      },
     });
 
     await syncHealthState(true);

@@ -3313,7 +3313,7 @@ const DEFAULT_AUSTIN_ROWS_URL = 'https://data.austintexas.gov/api/views/b4k4-adk
 /** Default cap on Austin cameras after distance-based prioritization. */
 const DEFAULT_AUSTIN_MAX_SOURCES = 250;
 /** Global cap on total CCTV sources served by the proxy. */
-const DEFAULT_CCTV_MAX_SOURCES = 900;
+const DEFAULT_CCTV_MAX_SOURCES = 1800;
 /** Reference point for Austin camera prioritization (Congress & 6th). */
 const AUSTIN_DOWNTOWN = { lat: 30.2672, lon: -97.7431 };
 /** Caltrans CCTV: one JSON feed per district, identical schema statewide. */
@@ -3334,6 +3334,21 @@ const TFL_JAMCAM_URL = 'https://api.tfl.gov.uk/Place/Type/JamCam';
 const TFL_IMAGE_ORIGIN = 'https://s3-eu-west-1.amazonaws.com/jamcams.tfl.gov.uk/';
 const DEFAULT_TFL_MAX_SOURCES = 250;
 const LONDON_CENTER = { lat: 51.5074, lon: -0.1278 };
+/** Official COtrip camera GeoJSON. `/map-features` is the browser app's current public catalog. */
+const DEFAULT_CDOT_CAMERAS_URL = 'https://api-511x-co.carsprogram.org/cameras/map-features';
+/** Keep every currently published Colorado live-video camera (821 as of 2026-09-16). */
+const DEFAULT_CDOT_MAX_SOURCES = 900;
+/** Statewide anchors only matter if the official live catalog grows beyond the cap. */
+const COLORADO_CCTV_ANCHORS = [
+  { lat: 39.7392, lon: -104.9903 }, // Denver
+  { lat: 38.8339, lon: -104.8214 }, // Colorado Springs
+  { lat: 40.5853, lon: -105.0844 }, // Fort Collins
+  { lat: 39.0639, lon: -108.5506 }, // Grand Junction
+  { lat: 38.2544, lon: -104.6091 }, // Pueblo
+  { lat: 37.2753, lon: -107.8801 }, // Durango
+  { lat: 39.6403, lon: -106.3742 }, // Vail
+  { lat: 40.4850, lon: -106.8317 }, // Steamboat Springs
+];
 /** Camera CATALOGS change rarely; 15 min keeps multi-megabyte upstream list refetches (Austin rows.json + 4 Caltrans districts + TfL) infrequent. Frames are fetched per-request and are unaffected. */
 const CCTV_SOURCE_CACHE_MS = 15 * 60 * 1000;
 /** Per-provider catalog-fetch timeout. Bounds the worst-case refresh so one
@@ -3699,6 +3714,125 @@ function prioritizeSources(cameras, maxCount, anchors) {
 }
 
 /**
+ * Whether a URL is one of COtrip's public browser-playable HLS streams.
+ * Keeping this allowlist narrow lets the stream-info endpoint expose the
+ * direct URL needed by hls.js without turning arbitrary configured URLs into
+ * a client-side fetch capability.
+ *
+ * @param {string} value
+ * @returns {boolean}
+ */
+export function isPublicCdotHlsUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return url.protocol === 'https:'
+      && /^publicstreamer\d+\.cotrip\.org$/i.test(url.hostname)
+      && /\.m3u8$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Convert COtrip's city-reference prose into a compact dropdown label. */
+function cdotCityLabel(value) {
+  const text = String(value || '').trim();
+  if (!text) return 'Colorado';
+  const direct = text.match(/^(?:in|near)\s+(.+)$/i);
+  return direct?.[1]?.trim() || text;
+}
+
+/**
+ * Normalize the official COtrip map-feature payload into live CCTV sources.
+ * Only public, unbroken WMP/HLS views are kept. Geometry comes directly from
+ * COtrip, so camera placement uses the agency's published physical location.
+ *
+ * @param {object} payload COtrip `/cameras/map-features` response.
+ * @param {number} [maxCount=DEFAULT_CDOT_MAX_SOURCES]
+ * @returns {Array<object>}
+ */
+export function normalizeCdotCameraSources(payload, maxCount = DEFAULT_CDOT_MAX_SOURCES) {
+  const features = Array.isArray(payload?.features) ? payload.features : [];
+  const cameras = [];
+  for (const feature of features) {
+    const properties = feature?.properties || {};
+    if (properties.public === false) continue;
+    const coordinates = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
+    const lon = toFiniteNumber(coordinates?.[0]);
+    const lat = toFiniteNumber(coordinates?.[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    // Colorado plus a small border tolerance for highway cameras whose
+    // published point sits directly on the state line.
+    if (lat < 36.90 || lat > 41.10 || lon < -109.20 || lon > -101.90) continue;
+
+    const liveViews = (Array.isArray(properties.views) ? properties.views : []).filter((view) => (
+      view?.broken !== true
+      && String(view?.type || '').toUpperCase() === 'WMP'
+      && isPublicCdotHlsUrl(view?.url)
+    ));
+    const cameraId = String(properties.id || '').trim();
+    if (!cameraId || !liveViews.length) continue;
+
+    liveViews.forEach((view, viewIndex) => {
+      const name = String(view.name || properties.name || properties.tooltip || `COtrip Camera ${cameraId}`).trim();
+      const inferredHeading = directionToHeading(name);
+      const hasHeading = Number.isFinite(inferredHeading);
+      const id = liveViews.length === 1 ? `cdot-${cameraId}` : `cdot-${cameraId}-${viewIndex + 1}`;
+      cameras.push({
+        id,
+        name,
+        city: cdotCityLabel(properties.location?.cityReference),
+        cityId: '',
+        provider: properties.cameraOwner
+          ? `${properties.cameraOwner} / COtrip`
+          : 'Colorado Department of Transportation / COtrip',
+        lat,
+        lon,
+        headingDeg: hasHeading ? inferredHeading : fallbackHeadingFromId(id),
+        headingConfidence: hasHeading ? 'high' : 'low',
+        pitchDeg: hasHeading ? -18 : -14,
+        fovDeg: hasHeading ? 58 : 48,
+        rangeM: hasHeading ? 420 : 300,
+        mountHeightM: 11,
+        groundElevationM: 0,
+        feedType: 'hls',
+        url: String(view.url),
+        snapshotUrl: typeof view.videoPreviewUrl === 'string' ? view.videoPreviewUrl : '',
+        sourceKind: 'cdot-cotrip-live',
+        license: 'Public COtrip traffic camera stream; current conditions only; no archive',
+      });
+    });
+  }
+
+  const unique = Array.from(new Map(cameras.map((camera) => [camera.id, camera])).values());
+  const limit = Number.isFinite(Number(maxCount))
+    ? Math.max(8, Math.min(1200, Math.floor(Number(maxCount))))
+    : DEFAULT_CDOT_MAX_SOURCES;
+  return prioritizeSources(unique, limit, COLORADO_CCTV_ANCHORS);
+}
+
+/** Fetch current official Colorado live camera sources from COtrip. */
+async function loadCdotSourcesFromOpenData() {
+  const endpoint = process.env.CCTV_CDOT_CAMERAS_URL || DEFAULT_CDOT_CAMERAS_URL;
+  try {
+    const response = await fetch(endpoint, {
+      headers: { Accept: 'application/json', 'content-language': 'en' },
+      signal: AbortSignal.timeout(CCTV_SOURCE_FETCH_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.warn('[CCTV] COtrip source download failed:', response.status);
+      return [];
+    }
+    const maxRaw = Number(process.env.CCTV_CDOT_MAX_SOURCES || DEFAULT_CDOT_MAX_SOURCES);
+    const cameras = normalizeCdotCameraSources(await response.json(), maxRaw);
+    console.log('[CCTV] Loaded Colorado COtrip live camera sources:', cameras.length);
+    return cameras;
+  } catch (error) {
+    console.warn('[CCTV] COtrip source download error:', error?.message || error);
+    return [];
+  }
+}
+
+/**
  * Fetch and parse Austin traffic camera records from the city Open Data portal.
  *
  * Downloads the Socrata rows.json payload, converts each row to a keyed
@@ -3998,8 +4132,8 @@ function normalizeSourceItem(item) {
 /**
  * Assemble and cache the merged CCTV source list.
  *
- * Merges sources from three origins (Austin Open Data, local file,
- * env variable), deduplicates by ID, applies the global max cap, and
+ * Merges sources from official live packs plus local file and env variable,
+ * deduplicates by ID, applies the global max cap, and
  * caches for CCTV_SOURCE_CACHE_MS.
  *
  * @returns {Promise<Array<object>>} Deduplicated, capped source list.
@@ -4030,27 +4164,31 @@ async function refreshCctvSources() {
 
   const forceAustin = String(process.env.CCTV_FORCE_AUSTIN || '').trim() === '1';
   const preferAustin = String(process.env.CCTV_PREFER_AUSTIN || '1').trim() !== '0';
-  // Live open-data packs (Austin + Caltrans + TfL) load unless a file/env pack
+  // Live open-data packs (Colorado + Austin + Caltrans + TfL) load unless a file/env pack
   // is configured and live packs aren't forced — same gate that governed the
   // Austin-only fetch, now governing all three. Each pack fails independently.
   const needsLiveSources = forceAustin || ((fromFile.length + fromEnv.length) === 0 && preferAustin);
   const tflEnabled = String(process.env.CCTV_TFL_ENABLED || '1').trim() !== '0';
+  const cdotEnabled = String(process.env.CCTV_CDOT_ENABLED || '1').trim() !== '0';
 
+  let fromCdot = [];
   let fromAustin = [];
   let fromCaltrans = [];
   let fromTfl = [];
   if (needsLiveSources) {
-    const [austinResult, caltransResult, tflResult] = await Promise.allSettled([
+    const [cdotResult, austinResult, caltransResult, tflResult] = await Promise.allSettled([
+      cdotEnabled ? loadCdotSourcesFromOpenData() : Promise.resolve([]),
       loadAustinSourcesFromOpenData(),
       loadCaltransSourcesFromOpenData(),
       tflEnabled ? loadTflSourcesFromOpenData() : Promise.resolve([]),
     ]);
+    fromCdot = cdotResult.status === 'fulfilled' ? cdotResult.value : [];
     fromAustin = austinResult.status === 'fulfilled' ? austinResult.value : [];
     fromCaltrans = caltransResult.status === 'fulfilled' ? caltransResult.value : [];
     fromTfl = tflResult.status === 'fulfilled' ? tflResult.value : [];
   }
   // Live sources first so file/env overrides win on duplicate IDs (Map last-write).
-  const merged = [...fromAustin, ...fromCaltrans, ...fromTfl, ...fromFile, ...fromEnv];
+  const merged = [...fromCdot, ...fromAustin, ...fromCaltrans, ...fromTfl, ...fromFile, ...fromEnv];
 
   // Deduplicate by camera ID (last-write wins because of Map.set)
   const byId = new Map();
@@ -4063,7 +4201,7 @@ async function refreshCctvSources() {
 
   const mergedSources = Array.from(byId.values());
   const maxRaw = Number(process.env.CCTV_MAX_SOURCES || DEFAULT_CCTV_MAX_SOURCES);
-  const maxCount = Number.isFinite(maxRaw) ? Math.max(8, Math.min(1200, Math.floor(maxRaw))) : DEFAULT_CCTV_MAX_SOURCES;
+  const maxCount = Number.isFinite(maxRaw) ? Math.max(8, Math.min(2400, Math.floor(maxRaw))) : DEFAULT_CCTV_MAX_SOURCES;
   if (mergedSources.length > maxCount) {
     console.warn(`[CCTV] source catalog ${mergedSources.length} exceeds cap ${maxCount}; keeping the first ${maxCount} (raise CCTV_MAX_SOURCES or lower a per-pack cap to change which).`);
   }
@@ -4310,9 +4448,9 @@ function cctvProxy() {
   /** @type {Map<string,{id:string,status:string,sourceKind:string,label:string,message:string,updatedAt:number}>} */
   const health = new Map();
   /** Cap on health map entries to prevent unbounded growth. Sized to cover the
-   * full served catalog (CCTV_MAX_SOURCES hard-bounds at 1200) so health/status
-   * observability isn't silently evicted for a default 800-camera catalog. */
-  const HEALTH_MAX_ENTRIES = 1200;
+   * full served catalog (CCTV_MAX_SOURCES hard-bounds at 2400) so health/status
+   * observability isn't silently evicted for the multi-provider catalog. */
+  const HEALTH_MAX_ENTRIES = 2400;
 
   /** Update the health entry for a camera, evicting the oldest entry if at capacity. */
   const setHealth = (cameraId, patch) => {
@@ -4338,11 +4476,14 @@ function cctvProxy() {
   /** Build a JSON payload describing stream info (feedType, URLs) for a camera. */
   const buildStreamPayload = (source, cameraId) => {
     const feedType = normalizeFeedType(source?.feedType || 'image');
+    const directHlsUrl = feedType === 'hls' && isPublicCdotHlsUrl(source?.url)
+      ? source.url
+      : null;
     return {
       id: cameraId,
       feedType,
       mediaUrl: isVideoFeedType(feedType)
-        ? `/api/cctv/media/${encodeURIComponent(cameraId)}`
+        ? (directHlsUrl || `/api/cctv/media/${encodeURIComponent(cameraId)}`)
         : null,
       frameUrl: `/api/cctv/frame/${encodeURIComponent(cameraId)}`,
       provider: source?.provider || '',

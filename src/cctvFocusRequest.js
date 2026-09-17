@@ -1,4 +1,5 @@
 export const CCTV_FOCUS_REQUEST_EVENT = 'gev:cctv-request-focus';
+export const CCTV_LIVE_REQUEST_EVENT = 'gev:cctv-request-live';
 export const CCTV_WORLD_CLICK_FOCUS_DURATION_SEC = 1.9;
 export const CCTV_ACTIVATION_RESULT = Object.freeze({
   ACTIVATED: 'activated',
@@ -44,6 +45,28 @@ export function registerCctvFocusRequestListener(eventTarget, listener) {
     if (disposed) return;
     disposed = true;
     eventTarget.removeEventListener(CCTV_FOCUS_REQUEST_EVENT, listener);
+  };
+}
+
+/** Request the CCTV panel's live player for an explicitly double-clicked camera. */
+export function requestCctvLivePlayback(cameraId, eventTarget = window) {
+  if (typeof cameraId !== 'string' || !cameraId || !eventTarget?.dispatchEvent) return false;
+  eventTarget.dispatchEvent(new CustomEvent(CCTV_LIVE_REQUEST_EVENT, {
+    detail: { cameraId },
+  }));
+  return true;
+}
+
+/** Register the live-player request listener and return an idempotent disposer. */
+export function registerCctvLiveRequestListener(eventTarget, listener) {
+  if (!eventTarget?.addEventListener || !eventTarget?.removeEventListener
+    || typeof listener !== 'function') return () => {};
+  eventTarget.addEventListener(CCTV_LIVE_REQUEST_EVENT, listener);
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    eventTarget.removeEventListener(CCTV_LIVE_REQUEST_EVENT, listener);
   };
 }
 

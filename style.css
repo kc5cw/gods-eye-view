@@ -6271,6 +6271,78 @@ body.cockpit-mode #intel-hud .hud-right-edge { right: 22px; }
   opacity: 1;
 }
 
+#cctv-live-video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  background: #000;
+}
+
+#cctv-live-video[hidden],
+.cctv-live-toolbar[hidden] {
+  display: none;
+}
+
+.cctv-frame-wrap.live-mode #cctv-frame,
+.cctv-frame-wrap.live-mode .cctv-live-hint {
+  display: none;
+}
+
+.cctv-live-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+#cctv-live-status {
+  border: 1px solid rgba(255, 86, 103, 0.68);
+  border-radius: 999px;
+  background: rgba(8, 10, 14, 0.86);
+  color: #ff9ba7;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 1.5px;
+  padding: 5px 8px;
+  text-transform: uppercase;
+}
+
+#cctv-live-close {
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(155, 239, 255, 0.48);
+  border-radius: 50%;
+  background: rgba(8, 10, 14, 0.9);
+  color: #bff4ff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.cctv-live-hint {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 7px;
+  z-index: 2;
+  color: rgba(176, 239, 255, 0.82);
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 1.25px;
+  text-align: center;
+  text-shadow: 0 1px 5px #000;
+  pointer-events: none;
+}
+
 #cctv-meta {
   font-family: var(--font-mono);
   font-size: 9px;
@@ -6884,7 +6956,8 @@ body.scene-playback-mode :is(#clear-selected-layers, #reset-globe-view) {
      the IMAGE, not the wrap — the wrap is overflow:hidden, so capping it would
      re-crop the very timestamp this is protecting. object-fit: contain then
      letterboxes inside the shorter box. */
-  #cctv-frame {
+  #cctv-frame,
+  #cctv-live-video {
     aspect-ratio: auto;
     height: 120px;
   }

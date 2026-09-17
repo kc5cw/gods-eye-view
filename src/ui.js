@@ -135,8 +135,10 @@ import { formatAwarenessLabel } from './data/militaryAwarenessEngine.js';
 import { runCctvLayerEnableTransition } from './cctvFocusPolicy.js';
 import {
   registerCctvFocusRequestListener,
+  registerCctvLiveRequestListener,
   routeCctvFocusRequest,
 } from './cctvFocusRequest.js';
+import { attachCctvLivePlayback } from './cctvLivePlayback.js';
 import {
   flyToWorldTarget,
   registerWorldFocusRequestListener,
@@ -2346,6 +2348,15 @@ export class StyleManager {
     this._cctvCalibResetBtn = document.getElementById('cctv-calib-reset-btn');
     this._cctvFrame = document.getElementById('cctv-frame');
     this._cctvFrameWrap = document.getElementById('cctv-frame-wrap');
+    this._cctvLiveVideo = document.getElementById('cctv-live-video');
+    this._cctvLiveToolbar = document.getElementById('cctv-live-toolbar');
+    this._cctvLiveStatus = document.getElementById('cctv-live-status');
+    this._cctvLiveClose = document.getElementById('cctv-live-close');
+    this._cctvLiveController = null;
+    this._cctvLiveCameraId = '';
+    this._cctvLiveRequestToken = 0;
+    this._cctvLiveAbort = null;
+    this._cctvLiveState = 'idle';
     this._cctvFrameRequestToken = 0;
     this._cctvFramePreloader = null;
     this._cctvSourceBadge = document.getElementById('cctv-source-badge');
@@ -2731,6 +2742,14 @@ export class StyleManager {
     this._removeCctvRequestFocusListener = registerCctvFocusRequestListener(
       window,
       this._cctvRequestFocusHandler,
+    );
+    this._cctvRequestLiveHandler = (event) => {
+      const cameraId = event?.detail?.cameraId;
+      if (typeof cameraId === 'string' && cameraId) this._openCctvLivePlayback(cameraId);
+    };
+    this._removeCctvRequestLiveListener = registerCctvLiveRequestListener(
+      window,
+      this._cctvRequestLiveHandler,
     );
     this._worldRequestFocusHandler = (event) => routeWorldFocusRequest(
       event,
@@ -6119,6 +6138,11 @@ export class StyleManager {
   _initCctvPanel() {
     if (!this._cctvPanel) return;
 
+    this._cctvLiveClose?.addEventListener('click', () => {
+      this._stopCctvLivePlayback();
+      this._renderCctvState(this._cctvState);
+    });
+
     this._cctvEnableBtn?.addEventListener('click', async () => {
       await this._toggleCctvEnabled();
     });
@@ -6152,8 +6176,8 @@ export class StyleManager {
       if (!cameraId) return;
       if (!await this._toggleCctvEnabled(true)) return;
       // Picking a camera from the dropdown flies to it. The catalog spans
-      // three metros, so a bare selection used to leave the view in the old
-      // city with a camera active thousands of km away.
+      // multiple states and countries, so a bare selection used to leave the
+      // view in the old region with a camera active thousands of km away.
       this._runExplicitCctvFocus(
         () => (cctvLayer.selectCamera(cameraId) ? cameraId : null),
         (selectedId) => cctvLayer.focusCamera(selectedId, 2.2),
@@ -6227,6 +6251,91 @@ export class StyleManager {
    */
   _activeCctvCameraId() {
     return this._cctvState?.activeCameraId || this._cctvSelect?.value || '';
+  }
+
+  /** Update the compact live-player status and source badge. */
+  _setCctvLiveState(state, message) {
+    this._cctvLiveState = state;
+    if (this._cctvLiveStatus) this._cctvLiveStatus.textContent = message;
+    if (this._cctvSourceBadge && this._cctvLiveCameraId) {
+      this._cctvSourceBadge.textContent = message;
+      this._cctvSourceBadge.dataset.frameState = state;
+    }
+    this._cctvFrameWrap?.classList.toggle('loading', state === 'connecting');
+  }
+
+  /** Stop live playback and restore the normal snapshot preview. */
+  _stopCctvLivePlayback() {
+    this._cctvLiveRequestToken += 1;
+    this._cctvLiveAbort?.abort();
+    this._cctvLiveAbort = null;
+    this._cctvLiveController?.destroy?.();
+    this._cctvLiveController = null;
+    if (this._cctvLiveVideo) {
+      try { this._cctvLiveVideo.pause(); } catch { /* no-op */ }
+      this._cctvLiveVideo.hidden = true;
+    }
+    if (this._cctvLiveToolbar) this._cctvLiveToolbar.hidden = true;
+    this._cctvFrameWrap?.classList.remove('live-mode', 'loading');
+    this._cctvLiveCameraId = '';
+    this._cctvLiveState = 'idle';
+  }
+
+  /** Open browser-native/HLS.js playback for a double-clicked CCTV camera. */
+  async _openCctvLivePlayback(cameraId) {
+    if (this._disposed || !cameraId) return false;
+    this.setPanelCollapsed('cctv-panel', false, { explicit: true });
+    if (this._cctvLiveCameraId === cameraId
+      && (this._cctvLiveState === 'connecting' || this._cctvLiveState === 'playing')) {
+      return true;
+    }
+
+    this._stopCctvLivePlayback();
+    const token = ++this._cctvLiveRequestToken;
+    const controller = new AbortController();
+    this._cctvLiveAbort = controller;
+    this._cctvLiveCameraId = cameraId;
+    this._cctvFrameWrap?.classList.add('live-mode');
+    if (this._cctvLiveVideo) this._cctvLiveVideo.hidden = false;
+    if (this._cctvLiveToolbar) this._cctvLiveToolbar.hidden = false;
+    this._setCctvLiveState('connecting', 'LIVE · CONNECTING');
+
+    try {
+      const response = await fetch(`/api/cctv/stream/${encodeURIComponent(cameraId)}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const stream = await response.json();
+      if (token !== this._cctvLiveRequestToken || this._cctvLiveCameraId !== cameraId) return false;
+      if (!stream?.mediaUrl) throw new Error('This camera publishes snapshots but no live video stream.');
+
+      this._cctvLiveController = attachCctvLivePlayback(this._cctvLiveVideo, {
+        mediaUrl: stream.mediaUrl,
+        feedType: stream.feedType,
+        onReady: () => {
+          if (token === this._cctvLiveRequestToken && this._cctvLiveCameraId === cameraId) {
+            this._setCctvLiveState('playing', 'LIVE · PLAYING');
+          }
+        },
+        onError: (message) => {
+          if (token === this._cctvLiveRequestToken && this._cctvLiveCameraId === cameraId) {
+            this._setCctvLiveState('error', `LIVE · ${String(message || 'UNAVAILABLE').toUpperCase()}`);
+          }
+        },
+      });
+      if (!this._cctvLiveController) return false;
+      return true;
+    } catch (error) {
+      if (controller.signal.aborted || token !== this._cctvLiveRequestToken) return false;
+      this._setCctvLiveState(
+        'error',
+        `LIVE · ${String(error?.message || 'UNAVAILABLE').toUpperCase()}`,
+      );
+      return false;
+    } finally {
+      if (this._cctvLiveAbort === controller) this._cctvLiveAbort = null;
+    }
   }
 
   /**
@@ -6339,6 +6448,16 @@ export class StyleManager {
     if (!enabled || !activeCamera) {
       this._cctvSourceBadge.textContent = 'SOURCE · UNKNOWN';
       this._cctvSourceBadge.dataset.frameState = 'idle';
+      return;
+    }
+    if (this._cctvLiveCameraId === activeCamera.id) {
+      const labels = {
+        connecting: 'LIVE · CONNECTING',
+        playing: 'LIVE · PLAYING',
+        error: 'LIVE · UNAVAILABLE',
+      };
+      this._cctvSourceBadge.textContent = labels[this._cctvLiveState] || 'LIVE · READY';
+      this._cctvSourceBadge.dataset.frameState = this._cctvLiveState;
       return;
     }
     const hasDisplayedFrame = this._cctvFrameWrap?.classList.contains('has-frame');
@@ -6517,6 +6636,9 @@ export class StyleManager {
     const enabled = !!state?.enabled && !!this._dataManager?.isEnabled('cctv');
     const activeId = state?.activeCameraId || '';
     const activeCamera = state?.activeCamera || null;
+    if (this._cctvLiveCameraId && (!enabled || this._cctvLiveCameraId !== activeId)) {
+      this._stopCctvLivePlayback();
+    }
 
     // Auto-expand the panel when the active camera CHANGES to a new non-null
     // id while the layer is enabled. Covers click-on-globe, panel controls,
@@ -6628,7 +6750,7 @@ export class StyleManager {
       }
     }
 
-    if (this._cctvFrame) {
+    if (this._cctvFrame && !this._cctvLiveCameraId) {
       const nextSrc = enabled ? activeCamera?.frameUrl : null;
       const nextCameraId = enabled ? (activeCamera?.id || '') : '';
       const cameraChanged = this._cctvFrame.dataset.cameraId !== nextCameraId;
@@ -10169,6 +10291,10 @@ export class StyleManager {
     this._removeCctvRequestFocusListener?.();
     this._removeCctvRequestFocusListener = null;
     this._cctvRequestFocusHandler = null;
+    this._removeCctvRequestLiveListener?.();
+    this._removeCctvRequestLiveListener = null;
+    this._cctvRequestLiveHandler = null;
+    this._stopCctvLivePlayback();
     this._removeWorldRequestFocusListener?.();
     this._removeWorldRequestFocusListener = null;
     this._worldRequestFocusHandler = null;

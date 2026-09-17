@@ -7,7 +7,7 @@ import * as Cesium from 'cesium';
  * every third-party data layer this app can
  * display carries its own license and required attribution — ODbL (OSM
  * datacenters/dams, adsb.lol, Overpass roads), CC BY-NC-SA (TeleGeography
- * cables), NASA FIRMS, CelesTrak, USGS, City of Austin, GBFS operators, OpenSky.
+ * cables), NASA FIRMS, CelesTrak, USGS, COtrip, City of Austin, GBFS operators, OpenSky.
  * The MIT code license does NOT cover this data.
  *
  * These credits are registered ONCE at init as STATIC credits with
@@ -113,6 +113,12 @@ export const DATA_CREDITS = [
       'Cockpit regional headlines: ' +
       '<a href="https://www.gdeltproject.org/about.html" target="_blank" rel="noopener">GDELT Project</a> ' +
       '(location-matched article links; publisher terms apply)',
+  },
+  {
+    key: 'cdot-cotrip-cctv',
+    html:
+      'Colorado CCTV cameras, coordinates &amp; live streams: ' +
+      '<a href="https://www.cotrip.org/" target="_blank" rel="noopener">Colorado DOT / COtrip</a>',
   },
   {
     key: 'austin-cctv',

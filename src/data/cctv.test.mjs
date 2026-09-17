@@ -79,6 +79,7 @@ const GESTURE_TYPES = {
   MOUSE_MOVE: 'mouse-move',
   LEFT_UP: 'left-up',
   LEFT_CLICK: 'left-click',
+  LEFT_DOUBLE_CLICK: 'left-double-click',
 };
 
 function makeGestureHandler() {
@@ -728,7 +729,7 @@ test('CCTV repeated in-world clicks dispatch focus only for the one real activat
   assert.match(cctvLayer.init.toString(), /_cctvOverlayHost\.hitTest/);
   assert.match(cctvLayer.init.toString(), /sourceId: CCTV_OVERLAY_SOURCE_ID/);
   assert.match(cctvLayer.init.toString(), /activateCctvCameraFromWorldClick\(cameraId, setActiveCamera\)/);
-  assert.match(cctvLayer.init.toString(), /activateCctvCameraFromWorldClick\(cardId, setActiveCamera\)/);
+  assert.match(cctvLayer.init.toString(), /cameraId: cardId && _recordById\.has\(cardId\) \? cardId : null/);
 });
 
 // ─── Empty-space deselection and stable null-active state ──────────────────
@@ -1070,6 +1071,21 @@ test('CCTV drag-then-release over a camera is inert, while a clean tap activates
   handler.fire(GESTURE_TYPES.LEFT_CLICK, { position: { x: 11, y: 11 } });
   assert.equal(activationCalls, 1);
   assert.deepEqual(requests, [{ cameraId: 'atx-cam-3' }]);
+});
+
+test('CCTV gesture binding routes a Cesium double-click separately from single-click selection', () => {
+  const handler = makeGestureHandler();
+  let singleClicks = 0;
+  let doubleClicks = 0;
+  bindCctvWorldClickGesture(handler, () => { singleClicks += 1; }, {
+    eventTypes: GESTURE_TYPES,
+    onDoubleClick: () => { doubleClicks += 1; },
+  });
+
+  handler.fire(GESTURE_TYPES.LEFT_DOUBLE_CLICK, { position: { x: 40, y: 50 } });
+  assert.equal(singleClicks, 0);
+  assert.equal(doubleClicks, 1);
+  assert.match(cctvLayer.init.toString(), /requestCctvLivePlayback\(cameraId\)/);
 });
 
 test('CCTV auto-hop remains activation-only and never dispatches a focus request', () => {

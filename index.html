@@ -599,6 +599,12 @@
       </div>
       <div id="cctv-frame-wrap" class="cctv-frame-wrap">
         <img id="cctv-frame" alt="CCTV feed frame" />
+        <video id="cctv-live-video" aria-label="Live CCTV video" controls muted playsinline hidden></video>
+        <div id="cctv-live-toolbar" class="cctv-live-toolbar" hidden>
+          <span id="cctv-live-status" role="status" aria-live="polite">LIVE · CONNECTING</span>
+          <button id="cctv-live-close" type="button" title="Close live video" aria-label="Close live video">×</button>
+        </div>
+        <div id="cctv-live-hint" class="cctv-live-hint">DOUBLE-CLICK A MAP CAMERA FOR LIVE VIDEO</div>
       </div>
       <div id="cctv-source-badge" role="status" aria-live="polite">SOURCE · UNKNOWN</div>
       <div id="cctv-meta">Enable CCTV to load camera intersections</div>

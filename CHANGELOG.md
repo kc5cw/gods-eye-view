@@ -3,6 +3,22 @@
 This changelog records public product changes. For the authoritative description
 of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+## [0.5.7] — 2026-09-16
+
+### Added
+
+- The CCTV layer now loads current public Colorado traffic cameras from the
+  official COtrip map-feature catalog, including exact published coordinates,
+  source attribution, snapshot fallbacks, and browser-playable live HLS feeds.
+- Double-clicking a live CCTV camera on the map opens its video in the existing
+  CCTV panel. The player supports native HLS and hls.js, includes live status
+  and close controls, and stops cleanly when the camera or layer changes.
+
+### Changed
+
+- The default CCTV catalog ceiling now accommodates the Colorado pack without
+  dropping the existing Austin, Caltrans, or TfL camera sources.
+
 ## [0.5.6] — 2026-09-16
 
 ### Fixed

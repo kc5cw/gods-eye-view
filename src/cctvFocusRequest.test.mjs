@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import {
   CCTV_WORLD_CLICK_FOCUS_DURATION_SEC,
   CCTV_FOCUS_REQUEST_EVENT,
+  CCTV_LIVE_REQUEST_EVENT,
   registerCctvFocusRequestListener,
+  registerCctvLiveRequestListener,
+  requestCctvLivePlayback,
   routeCctvFocusRequest,
 } from './cctvFocusRequest.js';
 
@@ -63,4 +66,23 @@ test('UI CCTV focus listener registration disposes the exact added callback once
     /_removeCctvRequestFocusListener = registerCctvFocusRequestListener\([\s\S]+this\._cctvRequestFocusHandler/,
   );
   assert.match(uiSource, /this\._removeCctvRequestFocusListener\?\.\(\)/);
+});
+
+test('CCTV live request dispatches the double-clicked camera and disposes exactly once', () => {
+  const target = new EventTarget();
+  const details = [];
+  const dispose = registerCctvLiveRequestListener(target, (event) => details.push(event.detail));
+
+  assert.equal(requestCctvLivePlayback('cdot-11170', target), true);
+  assert.deepEqual(details, [{ cameraId: 'cdot-11170' }]);
+  dispose();
+  dispose();
+  assert.equal(requestCctvLivePlayback('cdot-11171', target), true);
+  assert.deepEqual(details, [{ cameraId: 'cdot-11170' }]);
+  assert.equal(CCTV_LIVE_REQUEST_EVENT, 'gev:cctv-request-live');
+
+  const uiSource = readFileSync(new URL('./ui.js', import.meta.url), 'utf8');
+  assert.match(uiSource, /registerCctvLiveRequestListener/);
+  assert.match(uiSource, /_openCctvLivePlayback\(cameraId\)/);
+  assert.match(uiSource, /this\._removeCctvRequestLiveListener\?\.\(\)/);
 });

@@ -1,7 +1,7 @@
 {
   "name": "gods-eye-view",
   "private": true,
-  "version": "0.5.6",
+  "version": "0.5.7",
   "description": "God's Eye View — Ham Radio edition: satellite passes, PSK Reporter, callsign profiles, Zulu timeline, footprints, grey line and optional local voice.",
   "type": "module",
   "license": "MIT",
@@ -51,6 +51,7 @@
     "@mapbox/vector-tile": "^3.0.0",
     "cesium": "^1.124.0",
     "egm96-universal": "^1.1.1",
+    "hls.js": "^1.7.3",
     "mgrs": "^2.1.0",
     "osmtogeojson": "^3.0.0-beta.5",
     "pbf": "^5.1.2",
