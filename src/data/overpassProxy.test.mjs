@@ -8,11 +8,22 @@
 // Run with: npm test   (node --test)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   simplifyOverpassPayloadBody,
   isOverpassBoundaryQuery,
   resolveOverpassPreflight,
 } from '../../vite.config.js';
+
+test('Overpass mirror failover does not stop on a mirror-local 4xx', () => {
+  const source = readFileSync(new URL('../../vite.config.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function fetchOverpassPayload');
+  const end = source.indexOf('\n/**\n * Vite plugin: Overpass API proxy', start);
+  const implementation = source.slice(start, end);
+  assert.match(implementation, /status >= 400 && status < 500/);
+  assert.match(implementation, /lastClientErrorPayload = payload;\s*continue;/);
+  assert.match(implementation, /if \(lastClientErrorPayload\) return lastClientErrorPayload;/);
+});
 
 test('preflight checks memory, in-flight, then disk before consuming limiter quota', async () => {
   const key = 'normalized query';

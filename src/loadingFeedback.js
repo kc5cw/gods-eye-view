@@ -22,6 +22,10 @@ export function normalizeLayerLoading(layer = {}) {
     || stats.available === false
     || ['unavailable', 'offline', 'down', 'error'].includes(status);
   const keyRequired = stats.keyRequired === true || stats.missingKey === true;
+  // Optional context layers keep their own row-level UNAVAILABLE state without
+  // claiming that the base map or the user's whole mission failed. Explicit
+  // lifecycle failures still merge in below and retain error priority.
+  const globalFailure = stats.globalFailure !== false;
   const degraded = stats.degraded === true || Boolean(error);
   const accepted = Boolean(stats.lastUpdate) || count > 0;
   return {
@@ -36,6 +40,7 @@ export function normalizeLayerLoading(layer = {}) {
     error,
     unavailable,
     keyRequired,
+    globalFailure,
     degraded,
   };
 }
@@ -49,6 +54,7 @@ function terminalFromParticipantStats(summary, participantIds) {
     // owning its KEY REQUIRED copy; explicit lifecycle failure events still
     // merge in below and retain error priority.
     && !record.keyRequired
+    && record.globalFailure
     && (record.error || record.unavailable))
     ? 'error'
     : null;

@@ -311,6 +311,37 @@ test('an explicitly missing optional key completes the global loading batch hone
   assert.equal(presentLoadingFeedback(state, missingKey, 250).label, 'LOAD COMPLETE');
 });
 
+test('an optional context outage stays in its layer row instead of failing the whole map', () => {
+  const enabling = aggregateLayerLoading([{
+    id: 'military-installations',
+    name: 'Mapped Installations',
+    lifecycleState: 'enabling',
+    stats: { loading: true, globalFailure: false },
+  }]);
+  let state = reduceLoadingFeedback(createLoadingFeedbackState(), enabling, 0);
+  state = reduceLoadingFeedback(state, enabling, 200);
+
+  const unavailable = aggregateLayerLoading([{
+    id: 'military-installations',
+    name: 'Mapped Installations',
+    enabled: true,
+    lifecycleState: 'enabled',
+    stats: {
+      loading: false,
+      status: 'unavailable',
+      error: 'Mapped installation context is temporarily unavailable',
+      globalFailure: false,
+    },
+  }]);
+  state = reduceLoadingFeedback(state, unavailable, 300, {
+    type: 'visibility', layerId: 'military-installations', enabled: true,
+  });
+
+  assert.equal(state.terminal, 'complete');
+  assert.equal(presentLoadingFeedback(state, unavailable, 300).label, 'LOAD COMPLETE');
+  assert.equal(unavailable.records[0].unavailable, true, 'the layer keeps its own honest status');
+});
+
 test('an explicit lifecycle failure still outranks a key-required row', () => {
   const enabling = aggregateLayerLoading([{
     id: 'local-firms',

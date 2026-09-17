@@ -3,6 +3,16 @@
 This changelog records public product changes. For the authoritative description
 of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+## [0.5.6] — 2026-09-16
+
+### Fixed
+
+- Mapped Installations now fails over when a public Overpass mirror rejects the
+  request with a mirror-local 4xx response, instead of stopping before a
+  healthy configured mirror is tried.
+- An outage of the optional Mapped Installations context remains visible on its
+  data-layer row without incorrectly presenting the whole map as `LOAD FAILED`.
+
 ## [0.5.5] — 2026-09-15
 
 ### Fixed

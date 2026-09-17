@@ -632,6 +632,10 @@ const militaryInstallationsLayer = {
       error: state.error,
       status: state.status,
       loading: state.loading,
+      // This is optional context over a still-usable globe. Its row reports
+      // UNAVAILABLE, but an upstream outage must not become whole-map
+      // "LOAD FAILED" feedback.
+      globalFailure: false,
       loadingLabel: state.loading ? 'loading mapped installation context' : '',
     };
   },

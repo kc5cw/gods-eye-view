@@ -2386,9 +2386,11 @@ function sendOverpassResponse(res, payload, cacheStatus = 'MISS') {
 /**
  * Try each Overpass upstream in order until one succeeds.
  *
- * Skips rate-limited or 5xx responses and falls through to the next
- * mirror. If all mirrors fail, returns the last rate-limited payload
- * (if any) or throws the last error.
+ * Skips unsuccessful responses and falls through to the next mirror. Public
+ * Overpass instances sometimes reject a particular client with a mirror-local
+ * 4xx (notably 406) even though another instance accepts the same valid query.
+ * If all mirrors fail, returns the last rate-limited/client-error payload (if
+ * any) or throws the last transport/server error.
  *
  * @param {string} body - URL-encoded Overpass QL query body.
  * @param {number} [maxResponseBytes] Endpoint-specific response cap.
@@ -2397,6 +2399,7 @@ function sendOverpassResponse(res, payload, cacheStatus = 'MISS') {
 async function fetchOverpassPayload(body, maxResponseBytes = OVERPASS_MAX_RESPONSE_BYTES) {
   let lastError = null;
   let lastRateLimitPayload = null;
+  let lastClientErrorPayload = null;
 
   for (const endpoint of OVERPASS_UPSTREAMS) {
     const controller = new AbortController();
@@ -2437,6 +2440,10 @@ async function fetchOverpassPayload(body, maxResponseBytes = OVERPASS_MAX_RESPON
         lastError = new Error(`Overpass runtime error (${endpoint})`);
         continue;
       }
+      if (status >= 400 && status < 500) {
+        lastClientErrorPayload = payload;
+        continue;
+      }
       if (status >= 500) {
         lastError = new Error(`Overpass upstream returned ${status} (${endpoint})`);
         continue;
@@ -2454,6 +2461,7 @@ async function fetchOverpassPayload(body, maxResponseBytes = OVERPASS_MAX_RESPON
   }
 
   if (lastRateLimitPayload) return lastRateLimitPayload;
+  if (lastClientErrorPayload) return lastClientErrorPayload;
   throw lastError || new Error('All Overpass upstreams failed');
 }
 
