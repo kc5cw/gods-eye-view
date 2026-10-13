@@ -49,6 +49,34 @@ const VOICE_LIMITS_STORAGE_KEY = 'godsEyeView.voiceCost.limits';
 const MICROPHONE_VISUALIZER_GATE = 0.12;
 const ASSISTANT_VISUALIZER_GATE = 0.04;
 
+/**
+ * Route unambiguous local satellite requests without asking the local LLM to
+ * infer a tool call. This is intentionally narrow: ordinary questions about
+ * Starlink/SpaceX still go to the model, while explicit show/list/map commands
+ * always reach the real catalog action.
+ */
+export function directLocalSatelliteCommand(transcript) {
+  const text = String(transcript || '').toLowerCase().replace(/[^a-z0-9-]+/g, ' ').trim();
+  if (!/\bsatellites?\b/.test(text)) return null;
+  if (!/\b(show|display|map|list|find|give|tell|filter)\b/.test(text)) return null;
+  if (/\bstarlink\b/.test(text)) {
+    return { name: 'show_satellite_constellation', args: { constellation: 'starlink' } };
+  }
+  if (/\bspace\s*x\b|\bspacex\b/.test(text) && /\blaunch(?:ed|es|ing)?\b/.test(text)) {
+    return { name: 'filter_satellites_by_launch_provider', args: { provider: 'spacex' } };
+  }
+  return null;
+}
+
+export function localSatelliteResultSpeech(result) {
+  if (!result?.ok) return `I couldn't update the satellite view. ${result?.error || 'The orbital catalog is unavailable.'}`;
+  const label = result.constellation === 'starlink'
+    ? 'Starlink satellites'
+    : (result.provider === 'spacex' ? 'SpaceX-launched satellites' : 'satellites');
+  const qualifier = result.provider === 'spacex' ? ', including customer payloads' : '';
+  return `Showing ${Number(result.count) || 0} ${label} with available public orbital elements${qualifier}.${result.complete ? '' : ' Catalog coverage is partial.'}`;
+}
+
 /** Best-effort localStorage handle; absent in tests and locked-down browsers. */
 function voiceStorage(storage) {
   if (storage) return storage;
@@ -1320,23 +1348,55 @@ export class GevRealtimeController {
     return bytes;
   }
 
-  async speakHamResult(result) {
+  async speakVerifiedLocalText(text, { detail = 'Preparing verified local speech…', errorLabel = 'Local speech' } = {}) {
     this.cancelHamSpeech();
     const controller = new AbortController(), channel = this.dc, epoch = this.startEpoch;
     this.localHamSpeechAbort = controller;
     try {
-      const text = hamSpeechText(result);
       this.setLocalVoiceCaption(text);
-      this.setStatus('executing', 'Preparing verified local speech…');
+      this.setStatus('executing', detail);
       const bytes = await this.requestLocalSpeech(text, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]));
       if (controller.signal.aborted || this.dc !== channel || this.startEpoch !== epoch || channel?.readyState !== 'open') return;
       this.localHamSpeaking = true;
       this.setVoiceSpeaker('ai');
       this.queueLocalPcm16Audio(bytesToBase64(bytes));
     } catch (error) {
-      if (!controller.signal.aborted && this.dc === channel) this.reportError('Local pass speech', error);
+      if (!controller.signal.aborted && this.dc === channel) this.reportError(errorLabel, error);
     } finally {
       if (this.localHamSpeechAbort === controller) this.localHamSpeechAbort = null;
+    }
+  }
+
+  async speakHamResult(result) {
+    return this.speakVerifiedLocalText(hamSpeechText(result), { errorLabel: 'Local pass speech' });
+  }
+
+  async runDirectLocalSatelliteCommand(command) {
+    const channel = this.dc, epoch = this.startEpoch;
+    const controller = new AbortController();
+    this.activeToolAbortControllers.add(controller);
+    this.setStatus('executing', command.args.constellation === 'starlink' ? 'Loading Starlink orbital catalog…' : 'Loading SpaceX launch catalog…');
+    this.debugLog('tool.call.direct_local', command);
+    try {
+      const result = await this.runner(command.name, command.args, {
+        signal: controller.signal,
+        isCurrent: () => !controller.signal.aborted && this.dc === channel && this.startEpoch === epoch,
+      });
+      this.debugLog('tool.result.direct_local', { name: command.name, ok: result?.ok, result });
+      if (controller.signal.aborted || this.dc !== channel || this.startEpoch !== epoch) return;
+      await this.speakVerifiedLocalText(localSatelliteResultSpeech(result), {
+        detail: 'Preparing satellite confirmation…',
+        errorLabel: 'Local satellite speech',
+      });
+    } catch (error) {
+      if (!controller.signal.aborted && this.dc === channel && this.startEpoch === epoch) {
+        await this.speakVerifiedLocalText(localSatelliteResultSpeech({ ok: false, error: error?.message }), {
+          detail: 'Preparing satellite error…',
+          errorLabel: 'Local satellite speech',
+        });
+      }
+    } finally {
+      this.activeToolAbortControllers.delete(controller);
     }
   }
 
@@ -1386,6 +1446,11 @@ export class GevRealtimeController {
       }
       this.setLocalVoiceCaption(`Heard: “${transcript}”`);
       this.cancelHamSpeech();
+      const directSatelliteCommand = directLocalSatelliteCommand(transcript);
+      if (directSatelliteCommand) {
+        void this.runDirectLocalSatelliteCommand(directSatelliteCommand);
+        return true;
+      }
       this.requestUserTextResponse();
       return true;
     }
@@ -2491,7 +2556,9 @@ function responseInstructionForToolResult(result) {
   }
   if (result?.action === 'show_satellite_constellation') {
     if (!result.ok) return 'The map command failed. Briefly explain the error in the tool result. Do not claim any satellites were displayed.';
-    const label = result.constellation === 'iridium' ? 'Iridium satellites' : 'satellites';
+    const label = result.constellation === 'iridium'
+      ? 'Iridium satellites'
+      : (result.constellation === 'starlink' ? 'Starlink satellites' : 'satellites');
     return `Say exactly one confirmation of the verified map result: "Showing ${Number(result.count) || 0} ${label} from the available catalog.${result.complete ? '' : ' Some orbital data is unavailable.'}" Do not discuss fleet sizes, operational counts, history, or general knowledge.`;
   }
   if (result?.action === 'control_radio' && result.radioPlaybackSuppressed) {

@@ -3,7 +3,7 @@
 <img src="public/logo.svg" width="130" alt="God's Eye View eye and globe logo">
 
 # God's Eye View
-### HAM RADIO v<!-- HAM_VERSION -->0.5.7<!-- /HAM_VERSION -->
+### HAM RADIO v<!-- HAM_VERSION -->0.5.8<!-- /HAM_VERSION -->
 
 **Your callsign. Your station. Your next satellite pass.**
 

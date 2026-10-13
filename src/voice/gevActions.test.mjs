@@ -88,6 +88,31 @@ test('Iridium action enables visible satellite points, applies filter, and repor
   assert.equal((await runner('show_satellite_constellation', { constellation: 'imaginary' })).ok, false);
 });
 
+test('Starlink action loads dense points, omits thousands of orbit rings, and reports the catalog result', async () => {
+  globalThis.window = globalThis.window || { clearTimeout, setTimeout };
+  const { viewer, styleManager } = createVoiceNavigationHarness();
+  viewer.trackedEntity = undefined;
+  const operations = [];
+  let enabled = false;
+  styleManager.resetToGlobeView = () => { operations.push('globe'); return { ok: true }; };
+  const module = {
+    getParams: () => ({ catalog: 'core' }),
+    getStarlinkSummary: async () => ({ ok: true, constellation: 'starlink', count: 7100, complete: true, source: 'CelesTrak' }),
+  };
+  const dataManager = {
+    layers: new Map([['satellites', { module }]]),
+    getAll: () => [{ id: 'satellites', name: 'Satellites' }],
+    isEnabled: () => enabled,
+    setEnabled: async (_id, value) => { enabled = value; operations.push('enabled'); return true; },
+    setLayerParams: (_id, params) => { operations.push(params); return true; },
+  };
+  const runner = createGevActionRunner({ viewer, styleManager, dataManager });
+  const result = await runner('show_satellite_constellation', { constellation: 'starlink' });
+  assert.equal(result.ok, true);
+  assert.equal(result.count, 7100);
+  assert.deepEqual(operations, ['enabled', { constellation: 'starlink', showPoints: true, showOrbits: false, catalog: 'dense' }, 'globe']);
+});
+
 test('track_entity runner narrates a callsign-less aircraft by its registration', async () => {
   globalThis.window = globalThis.window || { clearTimeout, setTimeout, requestIdleCallback: null };
   // Only the layer lookup is stubbed — the runner reaches the real formatter

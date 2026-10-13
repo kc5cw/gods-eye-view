@@ -22,6 +22,14 @@ test('Iridium filter matches named spacecraft and excludes debris or unrelated s
   assert.equal(satelliteMatchesConstellation('IRIDIUM 106', 'unknown'), false);
 });
 
+test('Starlink filter matches spacecraft names and excludes debris or other SpaceX payloads', () => {
+  assert.equal(satelliteMatchesConstellation('STARLINK-12345', 'starlink'), true);
+  assert.equal(satelliteMatchesConstellation(' starlink 12345 ', 'starlink'), true);
+  assert.equal(satelliteMatchesConstellation('STARLINK-12345 DEB', 'starlink'), false);
+  assert.equal(satelliteMatchesConstellation('CUSTOMER PAYLOAD', 'starlink'), false);
+  assert.equal(satelliteMatchesConstellation('IRIDIUM 106', 'starlink'), false);
+});
+
 test('unsupported constellation is rejected without changing selection', () => {
   const before = satellitesLayer.getParams();
   assert.equal(satellitesLayer.setParams({ constellation: 'unsupported' }), false);
@@ -58,5 +66,30 @@ test('failed SpaceX feed does not leave a successful empty filter', async () => 
     satellitesLayer.setParams({ catalog: 'spacex' });
     const result = await satellitesLayer.getLaunchProviderSummary();
     assert.equal(result.ok, false); assert.equal(satellitesLayer.getParams().catalog, 'core');
+  } finally { globalThis.fetch = savedFetch; _clearDenseCatalogStateForTest(); }
+});
+
+test('Starlink constellation loads the dense current-orbit catalog and reports its visible count', async () => {
+  const savedFetch = globalThis.fetch;
+  try {
+    _setDenseCatalogStateForTest();
+    globalThis.fetch = async url => {
+      assert.equal(url, '/api/celestrak/starlink');
+      return {
+        ok: true,
+        text: async () => [
+          'STARLINK-44444',
+          '1 44444U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927',
+          '2 44444  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537',
+        ].join('\n'),
+      };
+    };
+    assert.equal(satellitesLayer.setParams({ catalog: 'dense', constellation: 'starlink' }), true);
+    const result = await satellitesLayer.getStarlinkSummary();
+    assert.equal(result.ok, true);
+    assert.equal(result.count, 1);
+    assert.equal(result.constellation, 'starlink');
+    assert.equal(_catalogGroupForTest(44444), 'dense');
+    assert.equal(satellitesLayer.getRowControls().chips[1].label, 'STARLINK');
   } finally { globalThis.fetch = savedFetch; _clearDenseCatalogStateForTest(); }
 });

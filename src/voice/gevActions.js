@@ -507,24 +507,35 @@ export function createGevActionRunner({ viewer, styleManager, dataManager, scene
 
     if (name === 'show_satellite_constellation') {
       const constellation = String(args.constellation || '').toLowerCase();
-      if (!['all', 'iridium'].includes(constellation)) {
-        return { ok: false, action: name, error: 'Supported constellation filters: all, iridium' };
+      if (!['all', 'iridium', 'starlink'].includes(constellation)) {
+        return { ok: false, action: name, error: 'Supported constellation filters: all, iridium, starlink' };
       }
       const enabled = await runGevAction('set_layer_visibility', { layerId: 'satellites', enabled: true }, runOptions);
       if (!enabled.ok) return { ...enabled, action: name };
       if (runOptions.signal?.aborted || runOptions.isCurrent?.() === false) {
         return { ok: false, action: name, cancelled: true };
       }
+      const module = dataManager.layers.get('satellites')?.module;
+      const currentCatalog = module?.getParams?.().catalog;
       const applied = dataManager.setLayerParams('satellites', {
-        constellation, showPoints: true, showOrbits: true,
-        ...(dataManager.layers.get('satellites')?.module?.getParams?.().catalog === 'spacex' ? { catalog: 'core' } : {}),
+        constellation,
+        showPoints: true,
+        showOrbits: constellation !== 'starlink',
+        ...(constellation === 'starlink'
+          ? { catalog: 'dense' }
+          : (currentCatalog && currentCatalog !== 'core' ? { catalog: 'core' } : {})),
       }, { origin: 'voice' });
-      const summary = dataManager.layers.get('satellites')?.module?.getConstellationSummary?.();
-      if (applied === false || !summary || summary.count === 0) {
+      const summary = constellation === 'starlink'
+        ? await module?.getStarlinkSummary?.()
+        : module?.getConstellationSummary?.();
+      if (!current()) return { ok: false, action: name, cancelled: true };
+      if (applied === false || !summary || summary.ok === false || summary.count === 0) {
         return { ok: false, action: name, error: 'No matching satellites available in the current orbital feed', ...summary };
       }
       await runGevAction('zoom_to_globe', {}, runOptions);
-      return { ok: true, action: name, ...summary };
+      const result = { ok: true, action: name, ...summary };
+      getSpaceExplorer(viewer).showSatelliteResult(result);
+      return result;
     }
 
     if (name === 'select_nearest_aircraft') {

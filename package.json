@@ -1,7 +1,7 @@
 {
   "name": "gods-eye-view",
   "private": true,
-  "version": "0.5.7",
+  "version": "0.5.8",
   "description": "God's Eye View — Ham Radio edition: satellite passes, PSK Reporter, callsign profiles, Zulu timeline, footprints, grey line and optional local voice.",
   "type": "module",
   "license": "MIT",

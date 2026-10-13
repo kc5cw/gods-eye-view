@@ -685,10 +685,10 @@ test('first-run missions preserve the frozen Ham Radio voice schema', () => {
   const end = src.indexOf('\n];\n', start);
   const block = src.slice(start, end + 4);
 
-  assert.equal(block.length, 37686, 'tool schema byte length drifted from the Ham Radio release baseline');
+  assert.equal(block.length, 37902, 'tool schema byte length drifted from the Ham Radio release baseline');
   assert.equal(
     crypto.createHash('sha256').update(block).digest('hex'),
-    '894a1f644f63e2efa3ee8f1610e97c70a938d57be63149d9350e76fe88fb558d',
+    '2be0f9e1b6495e3e4fd7e539e4edea466b3c84a00b8133869de49c192bae8748',
     'voice schema changes must be deliberate and update this release baseline',
   );
 

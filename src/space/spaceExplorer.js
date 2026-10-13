@@ -55,6 +55,7 @@ class SpaceExplorer {
     header.append(close); panel.append(header);
     const controls = node('nav', '', 'space-explorer-controls'); controls.setAttribute('aria-label', 'Space commands');
     const commands = [
+      ['Starlink', 'show_satellite_constellation', { constellation: 'starlink' }],
       ['SpaceX launches', 'filter_satellites_by_launch_provider', { provider: 'spacex' }],
       ['All satellites', 'filter_satellites_by_launch_provider', { provider: 'all' }],
       ['Iridium', 'show_satellite_constellation', { constellation: 'iridium' }],
@@ -124,7 +125,9 @@ class SpaceExplorer {
   showSatelliteResult(result) {
     this.open();
     if (!this.status) return;
-    const label = result.provider === 'spacex' ? 'SpaceX-launched satellites' : result.constellation === 'iridium' ? 'Iridium satellites' : 'satellites';
+    const label = result.provider === 'spacex'
+      ? 'SpaceX-launched satellites'
+      : (result.constellation === 'iridium' ? 'Iridium satellites' : (result.constellation === 'starlink' ? 'Starlink satellites' : 'satellites'));
     this.status.textContent = `Showing ${result.count.toLocaleString()} ${label}.`;
     this.content.replaceChildren(node('p', result.scope || 'Available orbital catalog.'), node('p', result.source || 'CelesTrak'));
     if (result.warning) this.content.append(node('p', result.warning, 'space-explorer-warning'));

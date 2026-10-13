@@ -16,6 +16,8 @@ import {
   estimateDataUrlBytes,
   GevRealtimeController,
   gateVoiceVisualizerLevel,
+  directLocalSatelliteCommand,
+  localSatelliteResultSpeech,
   isBenignViewportDeleteError,
   isPushToTalkKey,
   resolveVoiceControlHint,
@@ -177,6 +179,40 @@ test('local input starts exactly one response for words, not silence or a noise 
   assert.equal(controller.responseActive, true);
   assert.equal(sent.filter(e => e.type === 'response.create').length, 1);
   assert.deepEqual(sent.at(-1), { type: 'conversation.item.delete', item_id: 'noise' });
+});
+
+test('explicit Starlink voice commands bypass local-model tool inference and run the catalog action', async () => {
+  assert.deepEqual(
+    directLocalSatelliteCommand('Tell me all of the satellites that were launched by Starlink.'),
+    { name: 'show_satellite_constellation', args: { constellation: 'starlink' } },
+  );
+  assert.deepEqual(
+    directLocalSatelliteCommand('Show satellites launched by SpaceX.'),
+    { name: 'filter_satellites_by_launch_provider', args: { provider: 'spacex' } },
+  );
+  assert.equal(directLocalSatelliteCommand('What is Starlink?'), null);
+
+  const sent = [], calls = [], spoken = [];
+  const controller = new GevRealtimeController({
+    runner: async (name, args) => { calls.push({ name, args }); return { ok: true, constellation: 'starlink', count: 7000, complete: true }; },
+    ui: { transcript: { textContent: '', hidden: true } },
+  });
+  controller.debugLog = () => {};
+  controller.setStatus = () => {};
+  controller.setVoiceSpeaker = () => {};
+  controller.speakVerifiedLocalText = async text => { spoken.push(text); };
+  controller.dc = { readyState: 'open' };
+  controller.sendRealtimeEvent = event => { sent.push(event); return true; };
+  controller.handleLocalInputEvent({
+    type: 'conversation.item.input_audio_transcription.completed',
+    transcript: 'Show me all of the Starlink launched satellites.',
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [{ name: 'show_satellite_constellation', args: { constellation: 'starlink' } }]);
+  assert.equal(sent.some(event => event.type === 'response.create'), false);
+  assert.equal(spoken[0], 'Showing 7000 Starlink satellites with available public orbital elements.');
+  assert.equal(controller.activeToolAbortControllers.size, 0);
+  assert.match(localSatelliteResultSpeech({ ok: false, error: 'feed unavailable' }), /feed unavailable/);
 });
 
 test('local microphone sends silence after push-to-talk release and during replies', () => {

@@ -3,6 +3,22 @@
 This changelog records public product changes. For the authoritative description
 of current runtime behavior, see [`docs/CURRENT-STATE.md`](docs/CURRENT-STATE.md).
 
+## [0.5.8] — 2026-10-13
+
+### Fixed
+
+- Local voice now routes explicit Starlink satellite commands directly to the
+  satellite catalog instead of depending on the local model to infer an
+  unavailable tool argument and silently doing nothing.
+
+### Added
+
+- Starlink is now a first-class satellite constellation filter backed by the
+  current CelesTrak Starlink orbital-elements feed, with an available-orbit
+  count, honest catalog scope, spoken confirmation, and a SPACE panel button.
+- Explicit SpaceX-launched-satellite voice requests also receive a deterministic
+  local route while remaining distinct from the Starlink constellation.
+
 ## [0.5.7] — 2026-09-16
 
 ### Added

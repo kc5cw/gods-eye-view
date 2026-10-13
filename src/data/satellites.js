@@ -341,8 +341,12 @@ export function satelliteVisualsVisible(layerEnabled, requestedVisible) {
 }
 
 export function satelliteMatchesConstellation(name, constellation = 'all') {
-  return constellation === 'all' || (constellation === 'iridium'
-    && /^IRIDIUM\s+\d+\b/i.test(String(name).trim()) && !/\bDEB\b/i.test(String(name)));
+  const normalized = String(name || '').trim();
+  if (constellation === 'all') return true;
+  if (/\bDEB\b/i.test(normalized)) return false;
+  if (constellation === 'iridium') return /^IRIDIUM\s+\d+\b/i.test(normalized);
+  if (constellation === 'starlink') return /^STARLINK(?:-|\s+)\d+\b/i.test(normalized);
+  return false;
 }
 
 function _matchesConstellation(noradId) {
@@ -2194,7 +2198,7 @@ const satellitesLayer = {
     }
     const catalog = params.catalog;
     if (catalog !== undefined && catalog !== 'core' && !isExtendedCatalog(catalog)) return false;
-    if (params.constellation !== undefined && !['all', 'iridium'].includes(params.constellation)) return false;
+    if (params.constellation !== undefined && !['all', 'iridium', 'starlink'].includes(params.constellation)) return false;
     if (params.constellation !== undefined) {
       _params.constellation = params.constellation;
       if (_trackedNorad !== null && !_matchesConstellation(_trackedNorad)) _clearTracking(false, { origin });
@@ -2247,7 +2251,31 @@ const satellitesLayer = {
   getConstellationSummary() {
     const count = [..._points.keys()].filter(_matchesConstellation).length;
     const complete = !_lastError && !_lastTrackingRefreshOutcome.failedGroups.includes('iridium-NEXT');
-    return { constellation: _params.constellation || 'all', count, complete, source: 'CelesTrak', scope: 'Available orbital catalog; Iridium NEXT plus any legacy Iridium in the core catalog' };
+    const constellation = _params.constellation || 'all';
+    const scope = constellation === 'starlink'
+      ? 'Starlink spacecraft with currently available public orbital elements; not a historical launch ledger'
+      : 'Available orbital catalog; Iridium NEXT plus any legacy Iridium in the core catalog';
+    return { constellation, count, complete, source: 'CelesTrak', scope };
+  },
+
+  async getStarlinkSummary() {
+    const outcome = await _denseLoadPromise;
+    if (_params.catalog !== 'dense' || _params.constellation !== 'starlink' || outcome?.status !== 'ready') {
+      return { ok: false, constellation: 'starlink', error: _denseError || 'Starlink catalog request cancelled or unavailable' };
+    }
+    const count = [..._points.keys()].filter(_matchesConstellation).length;
+    const feed = _orbitalFeeds.get('extended');
+    const complete = !_lastError && !feed?.stale;
+    return {
+      ok: count > 0,
+      constellation: 'starlink',
+      count,
+      complete,
+      source: 'CelesTrak',
+      scope: 'Starlink spacecraft with currently available public orbital elements; not a historical launch ledger',
+      orbitFetchedAt: feed?.fetchedAt || null,
+      ...(feed?.stale ? { warning: 'The live Starlink feed is unavailable; showing the most recent cached orbital elements.' } : {}),
+    };
   },
 
   async getLaunchProviderSummary() {
@@ -2311,10 +2339,15 @@ const satellitesLayer = {
         params: { catalog: active ? 'core' : 'dense' },
       }, {
         id: 'constellation',
-        label: _params.constellation === 'iridium' ? 'IRIDIUM' : 'ALL SATS',
-        active: _params.constellation === 'iridium',
-        title: _params.constellation === 'iridium' ? 'Showing Iridium — click to show all satellite groups' : 'Show only Iridium satellites',
-        params: { constellation: _params.constellation === 'iridium' ? 'all' : 'iridium', ...(isSpaceX ? { catalog: 'core' } : {}) },
+        label: _params.constellation === 'iridium' ? 'IRIDIUM' : (_params.constellation === 'starlink' ? 'STARLINK' : 'ALL SATS'),
+        active: _params.constellation !== 'all',
+        title: _params.constellation === 'iridium'
+          ? 'Showing Iridium — click to show all satellite groups'
+          : (_params.constellation === 'starlink' ? 'Showing Starlink — click to show all satellite groups' : 'Show only Iridium satellites'),
+        params: {
+          constellation: _params.constellation === 'all' ? 'iridium' : 'all',
+          ...(_params.constellation === 'starlink' || isSpaceX ? { catalog: 'core' } : {}),
+        },
       }],
       legend: satelliteClassLegend(_classTally()),
     };
@@ -2333,7 +2366,7 @@ const satellitesLayer = {
   getStats() {
     const freshness = orbitalFreshness(_orbitalHealth());
     return {
-      count: _params.constellation === 'iridium' || _params.catalog === 'spacex' ? this.getConstellationSummary().count : _count,
+      count: _params.constellation !== 'all' || _params.catalog === 'spacex' ? this.getConstellationSummary().count : _count,
       lastUpdate: _lastUpdate,
       stale: freshness.warning && _count > 0,
       loadingLabel: freshness.warning ? freshness.label + ' · ' + freshness.details : 'SGP4 predictions · orbital elements refreshed automatically',
